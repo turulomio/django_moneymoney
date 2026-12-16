@@ -9,15 +9,15 @@ license = {text = "GPL-3.0"}
 readme = "README.md"
 requires-python = ">=3.12,<4"
 dependencies = [
-    "django >=6.1.1",
+    "django (>=6.1.4)",
     "django-cors-headers >=4.9.0",
-    "djangorestframework >=3.18.0",
+    "djangorestframework (>=3.18.3)",
     "drf-spectacular >=0.30.0",
-    "pydicts >=1.5.0",
+    "pydicts (>=2.0.1)",
     "requests >=2.34.2",
     "request-casting >=1.0.0",
-    "psycopg >=3.3.4",
-    "pandas >=3.0.5",
+    "psycopg (>=3.3.10)",
+    "pandas (>=3.1.2)",
 ]
 
 
@@ -26,9 +26,9 @@ requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.group.dev.dependencies]
-poethepoet = ">=0.48.0"
-poetry = ">=2.4.3"
-coverage = ">=7.15.4"
+poethepoet = ">=0.49.0"
+poetry = ">=2.5.3"
+coverage = ">=7.18.0"
 
 
 [tool.poe.tasks]
