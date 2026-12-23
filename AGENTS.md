@@ -21,6 +21,7 @@
 ## 4. Key Endpoints & Commands
 - **Accounts Balance (`/api/accounts/{id}/balance/`)**: Supports `year`, `month`, `datetime` filters. Defaults to current balance (`timezone.now()`). Validates mutually exclusive or malformed parameters with HTTP 400.
 - **Alerts (`/alerts/`)**: Detects `orders_expired`, `banks_inactive_with_balance`, `accounts_inactive_with_balance`, `investments_inactive_with_balance`, `investments_transfers_unfinished`, and `products_without_quotes_before_operations` (returning URL and earliest operation datetime needing a quote).
+- **Profile & Investing.com Auto-Update (`/profile/`, `/products/update/`)**: `Profile` stores a single `investing_com_curl` field (Migration `0068`, replacing `investing_com_url`, `investing_com_cookie`, and `investing_com_referer`). `InvestingCom.parse_curl_command()` / `InvestingCom.from_curl()` safely parse Firefox/Chrome "Copy as cURL" commands or parameters without `shell=True`.
 - **Investing.com Portfolio Command (`products_update_investing_com_portfolio`)**: Uses Playwright (`poetry run playwright install chromium`) to log in to `https://es.investing.com/`, navigate to "Mi Cartera", download the portfolio CSV, and print it to stdout without modifying the database. Accepts `--email`, `--password`, `--portfolio`, `--headed`, `--timeout`, `--user-data-dir`, and `--log-file`.
 
 ## 5. Performance & Caching

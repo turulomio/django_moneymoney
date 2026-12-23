@@ -62,6 +62,8 @@ This is the backend of the [MoneyMoney](https://github.com/turulomio/moneymoney)
    ```
 
 ### Management Commands
+- **Automatic Investing.com Portfolio Update via Profile (`/products/update/` with `auto=true`)**:
+  Configure `investing_com_curl` in `/profile/` with the cURL command (or its parameters) copied from your browser's DevTools ("Copy as cURL") for the Investing.com CSV export request.
 - **Download Investing.com Portfolio CSV**:
   Requires installing Playwright's Chromium browser once (`poetry run playwright install chromium`).
   ```bash
