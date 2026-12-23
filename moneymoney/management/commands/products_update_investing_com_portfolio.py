@@ -30,6 +30,7 @@ class Command(BaseCommand):
     LOGIN_TRIGGER_SELECTORS = (
         "button[aria-label*='iniciar sesion' i], a[aria-label*='iniciar sesion' i], [aria-label*='iniciar sesion' i]",
         "button[aria-label*='iniciar sesión' i], a[aria-label*='iniciar sesión' i], [aria-label*='iniciar sesión' i]",
+        "button[title*='iniciar sesion' i], a[title*='iniciar sesion' i], button[title*='iniciar sesión' i], a[title*='iniciar sesión' i]",
         "button:has-text('iniciar sesion')",
         "a:has-text('iniciar sesion')",
         "[role='button']:has-text('iniciar sesion')",
@@ -37,6 +38,14 @@ class Command(BaseCommand):
         "a:has-text('Iniciar sesión')",
         "[data-test='login-btn']",
         "a:has-text('Acceder')",
+    )
+
+    AUTHENTICATED_USER_SELECTORS = (
+        "[data-test='user-menu']",
+        "[data-test='user-avatar']",
+        "button[aria-label*='perfil' i]",
+        "a[href*='/members/']",
+        "a[href*='logout']",
     )
 
     EMAIL_AUTH_METHOD_SELECTORS = (
@@ -166,13 +175,25 @@ class Command(BaseCommand):
         if cookie_btn is not None:
             cookie_btn.click()
 
-    def _authenticate(self, page, email, password, timeout):
-        """Open the login dialog on es.investing.com and submit email/password credentials."""
+    def _authenticate(self, page, email, password, timeout, allow_existing_session=False):
+        """Open the login dialog on es.investing.com, submit credentials, and verify authentication."""
         login_btn = self._find_first_visible(page, self.LOGIN_TRIGGER_SELECTORS, timeout=2000)
         if login_btn is None:
-            # Already logged in (e.g., via persistent user-data-dir)
-            self.stderr.write("No se encontró el botón de inicio de sesión; continuando con la sesión actual.")
-            return
+            if allow_existing_session:
+                user_menu = self._find_first_visible(page, self.AUTHENTICATED_USER_SELECTORS, timeout=2000)
+                if user_menu is not None:
+                    self.stderr.write("Sesión autenticada existente detectada.")
+                    return
+            try:
+                current_title = page.title()
+            except Exception:
+                current_title = ""
+            current_url = getattr(page, "url", self.BASE_URL)
+            raise CommandError(
+                "No se pudo autenticar: no se encontró el botón de inicio de sesión "
+                f"(URL: {current_url}, título: {current_title!r}). "
+                "Ejecuta el comando con --headed para comprobar si hay verificación o cambios en la página."
+            )
 
         login_btn.click()
 
@@ -199,9 +220,10 @@ class Command(BaseCommand):
             raise CommandError("No se encontró el botón para enviar el formulario de inicio de sesión.")
         submit_btn.click()
 
-        # Wait briefly for the login form to disappear after authentication.
+        # Wait for the login form and trigger button to disappear to confirm authentication.
         try:
             password_input.wait_for(state="hidden", timeout=timeout)
+            login_btn.wait_for(state="hidden", timeout=timeout)
         except Exception as exc:
             raise CommandError(
                 "La autenticación no se completó dentro del tiempo esperado. "
@@ -307,7 +329,13 @@ class Command(BaseCommand):
                     self._dismiss_cookies(page)
 
                     self.stderr.write("Autenticando en Investing.com...")
-                    self._authenticate(page, email, password, timeout)
+                    self._authenticate(
+                        page,
+                        email,
+                        password,
+                        timeout,
+                        allow_existing_session=bool(user_data_dir),
+                    )
 
                     self.stderr.write("Accediendo a Mi Cartera...")
                     self._open_portfolio(page, portfolio_name, timeout)

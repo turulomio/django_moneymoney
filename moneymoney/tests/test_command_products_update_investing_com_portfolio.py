@@ -210,3 +210,44 @@ def test_products_update_investing_com_portfolio_login_label_iniciar_sesion(self
 
     found = cmd._find_first_visible(page, Command.LOGIN_TRIGGER_SELECTORS, timeout=100)
     self.assertIs(found, matched_loc)
+
+
+def test_products_update_investing_com_portfolio_stops_if_not_authenticated(self):
+    """
+    Test that the command raises CommandError and stops immediately (does not open portfolio)
+    if the login button cannot be found and there is no authenticated session.
+    """
+    cmd = Command()
+    cmd.stderr = StringIO()
+
+    page = MagicMock()
+    page.url = "https://es.investing.com/"
+    page.title.return_value = "Just a moment..."
+
+    missing = MagicMock()
+    missing.first = missing
+    missing.wait_for.side_effect = TimeoutError("not found")
+    page.locator.return_value = missing
+
+    context = MagicMock()
+    context.new_page.return_value = page
+    browser = MagicMock()
+    browser.new_context.return_value = context
+
+    playwright_instance = MagicMock()
+    playwright_instance.chromium.launch.return_value = browser
+
+    @contextmanager
+    def fake_sync_playwright():
+        yield playwright_instance
+
+    with (
+        patch.object(cmd, "_get_sync_playwright", return_value=fake_sync_playwright),
+        patch.object(cmd, "_open_portfolio") as mock_open_portfolio,
+    ):
+        with self.assertRaises(CommandError) as ctx:
+            cmd.fetch_portfolio_csv(email="user@example.com", password="secret")
+
+    self.assertIn("No se pudo autenticar", str(ctx.exception))
+    self.assertIn("Just a moment...", str(ctx.exception))
+    mock_open_portfolio.assert_not_called()
