@@ -69,9 +69,10 @@ class Command(BaseCommand):
     )
 
     LOGIN_SUBMIT_SELECTORS = (
-        "form button[type='submit']",
-        "button[type='submit']:has-text('iniciar sesion')",
+        "[data-test='sign-in-submit-button']",
         "button[type='submit']:has-text('Iniciar sesión')",
+        "button[type='submit']:has-text('iniciar sesion')",
+        "form button[type='submit']",
         "button[aria-label*='iniciar sesion' i]",
         "button[aria-label*='iniciar sesión' i]",
         "button[type='submit']",

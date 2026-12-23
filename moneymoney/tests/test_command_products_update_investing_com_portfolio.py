@@ -281,3 +281,4 @@ def test_products_update_investing_com_portfolio_social_auth_email_button(self):
     locators[expected_selector].click.assert_called_once()
     locators["input[name='email']"].fill.assert_called_once_with("user@example.com")
     locators["input[name='password']"].fill.assert_called_once_with("secret")
+    locators["[data-test='sign-in-submit-button']"].click.assert_called_once()
