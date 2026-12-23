@@ -88,12 +88,12 @@ The `Profile` model exposes a single `investing_com_curl` field (via `GET`/`PUT 
 - **Validation**: Only `https://` URLs on `investing.com` or `*.investing.com` are accepted; dangerous flags (`-o`, `-O`, `-K`, `--config`, `-d`, `-F`, etc.) are ignored; headers starting with `@` (file inclusion) or containing CR/LF/NUL characters are rejected.
 
 ### Management Commands
-- **Download Investing.com Portfolio CSV**:
-  Requires installing Playwright's Chromium browser once (`poetry run playwright install chromium`).
+- **Download Investing.com Portfolio CSV (`products_update_investing_com_portfolio`)**:
+  Downloads the portfolio CSV using `InvestingCom.from_curl()` (reading `Profile.investing_com_curl` or `--curl`) and prints it to stdout without modifying the database.
   ```bash
-  poetry run python manage.py products_update_investing_com_portfolio --email user@example.com --password secret
+  poetry run python manage.py products_update_investing_com_portfolio
   ```
-  If `--email` or `--password` are omitted, the command prompts interactively. Supports `--headed`, `--portfolio <name>`, `--timeout <ms>`, `--user-data-dir <path>`, and `--log-file <path>` (default: `products_update_investing_com_portfolio.log`).
+  Optional flags: `--username <user>` (select a specific user's profile), `--curl "<params>"` (override `Profile.investing_com_curl`), and `--timeout <seconds>` (default: `30`).
 
 ---
 

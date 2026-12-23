@@ -18,7 +18,6 @@ dependencies = [
     "request-casting >=1.0.0",
     "psycopg (>=3.3.10)",
     "pandas (>=3.1.2)",
-    "playwright (>=1.66.1,<2.0.0)",
 ]
 
 

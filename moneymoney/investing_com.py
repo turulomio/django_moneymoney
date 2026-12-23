@@ -54,6 +54,7 @@ class InvestingCom:
         self.product=None
         self.log=[]
         self.lol=[]#List of list with the info obtained from memory, disk ...
+        self.csv_text=""
         
     @classmethod
     def from_filename_in_memory(cls, timezone_name, filename_in_memory):
@@ -209,6 +210,7 @@ class InvestingCom:
             raise ValueError("Expected CSV from Investing.com but received HTML (session/cookie may have expired)")
 
         r = cls(timezone_name)
+        r.csv_text = text
         for row in reader(StringIO(text)):
             if row:
                 r.lol.append(row)
