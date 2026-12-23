@@ -88,11 +88,26 @@ def test_investing_com_parse_and_from_curl(self):
     self.assertEqual(url2, "https://es.investing.com/portfolio/service/Export?portfolio_id=1&exptype=csv")
     self.assertEqual(headers2, ["Cookie: a=1"])
 
-    # Invalid/empty commands raise ValueError
+    # Invalid/empty/unsafe commands raise ValueError
     with self.assertRaises(ValueError):
         investing_com.InvestingCom.parse_curl_command("")
     with self.assertRaises(ValueError):
         investing_com.InvestingCom.parse_curl_command("-H 'Cookie: a=1'")
+    # SSRF / non-investing.com / non-HTTPS rejected
+    with self.assertRaises(ValueError):
+        investing_com.InvestingCom.parse_curl_command("'http://127.0.0.1:8000/admin' -H 'Cookie: a=1'")
+    with self.assertRaises(ValueError):
+        investing_com.InvestingCom.parse_curl_command("'https://evil.example.com/export' -H 'Cookie: a=1'")
+    # curl -H @file local file read rejected
+    with self.assertRaises(ValueError):
+        investing_com.InvestingCom.parse_curl_command(
+            "'https://es.investing.com/portfolio/service/Export' -H '@/etc/passwd'"
+        )
+    # CRLF header injection rejected
+    with self.assertRaises(ValueError):
+        investing_com.InvestingCom.parse_curl_command(
+            "'https://es.investing.com/portfolio/service/Export' -H 'X-Test: a\r\nEvil: b'"
+        )
 
     # Test from_curl with mocked CSV response
     fake_csv = '"Nombre","Símbolo","Mercado"\n"Repsol","REP","BME"\n'.encode("utf-8")

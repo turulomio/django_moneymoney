@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from io import StringIO
 import shlex
 from subprocess import run
+from urllib.parse import urlparse
 from django.utils.translation import gettext_lazy as _
 from moneymoney.models import Products, Quotes
 from moneymoney import types
@@ -87,8 +88,15 @@ class InvestingCom:
     @classmethod
     def parse_curl_command(cls, curl_command):
         """
-        Safely parse a curl command (or its parameters, e.g. from Firefox 'Copy as cURL')
+        Safely parse curl parameters (or a full 'Copy as cURL' command from browser DevTools)
         and return (url, headers) without executing a shell.
+
+        Security hardening:
+        - Never invokes a shell (uses shlex.split + allowlisted curl arguments).
+        - Restricts URLs to https:// on investing.com domains (prevents SSRF).
+        - Rejects headers starting with '@' (prevents curl local file inclusion via `-H @file`)
+          and headers containing CR/LF/NUL characters.
+        - Ignores dangerous curl flags such as -o, -O, -K, --config, -d, -F, etc.
         """
         if not curl_command or not isinstance(curl_command, str) or not curl_command.strip():
             raise ValueError("investing_com_curl is empty")
@@ -135,10 +143,26 @@ class InvestingCom:
             else:
                 i += 1
 
-        if not url or not (url.startswith("http://") or url.startswith("https://")):
-            raise ValueError("No valid http(s) URL found in investing_com_curl")
+        if not url:
+            raise ValueError("No valid https://*.investing.com URL found in investing_com_curl")
 
-        return url, headers
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not (hostname == "investing.com" or hostname.endswith(".investing.com")):
+            raise ValueError("Only https://*.investing.com URLs are allowed in investing_com_curl")
+
+        sanitized_headers = []
+        for header in headers:
+            if not isinstance(header, str):
+                continue
+            cleaned = header.strip()
+            if not cleaned or cleaned.startswith("@") or any(c in cleaned for c in ("\r", "\n", "\x00")):
+                raise ValueError("Unsafe header detected in investing_com_curl")
+            if ":" not in cleaned:
+                raise ValueError("Invalid header format in investing_com_curl")
+            sanitized_headers.append(cleaned)
+
+        return url, sanitized_headers
 
     @classmethod
     def from_curl(cls, timezone_name, curl_command, timeout=30):
@@ -151,12 +175,22 @@ class InvestingCom:
         causes curl to fail with exit code 61 when `--compressed` is enabled.
         """
         url, headers = cls.parse_curl_command(curl_command)
-        cmd = ["curl", "-sS", "-L", "--max-time", str(timeout)]
+        cmd = [
+            "curl",
+            "-sS",
+            "-L",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-time",
+            str(timeout),
+        ]
         for header in headers:
             if header.lower().startswith("accept-encoding:"):
                 continue
             cmd.extend(["-H", header])
-        cmd.append(url)
+        cmd.extend(["--", url])
 
         result = run(cmd, capture_output=True, check=False)
         if result.returncode != 0:
