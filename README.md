@@ -61,6 +61,14 @@ This is the backend of the [MoneyMoney](https://github.com/turulomio/moneymoney)
    poetry run python manage.py runserver
    ```
 
+### Management Commands
+- **Download Investing.com Portfolio CSV**:
+  Requires installing Playwright's Chromium browser once (`poetry run playwright install chromium`).
+  ```bash
+  poetry run python manage.py products_update_investing_com_portfolio --email user@example.com --password secret
+  ```
+  If `--email` or `--password` are omitted, the command prompts interactively. Supports `--headed`, `--portfolio <name>`, `--timeout <ms>`, and `--user-data-dir <path>`.
+
 ---
 
 ## 🧪 Testing

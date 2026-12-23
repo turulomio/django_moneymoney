@@ -18,9 +18,10 @@
 - **Listing without Splits**: All models implement `list_without_splits()` classmethod to retrieve pre-split historical dictionaries.
 - **Testing Splits**: Use values divisible by 6 (e.g. `12.0`, `24.0`, `120.0`) to avoid 6-decimal rounding assertion diffs. Tests are unified in `moneymoney/tests/test_splits.py`.
 
-## 4. Key Endpoints
+## 4. Key Endpoints & Commands
 - **Accounts Balance (`/api/accounts/{id}/balance/`)**: Supports `year`, `month`, `datetime` filters. Defaults to current balance (`timezone.now()`). Validates mutually exclusive or malformed parameters with HTTP 400.
 - **Alerts (`/alerts/`)**: Detects `orders_expired`, `banks_inactive_with_balance`, `accounts_inactive_with_balance`, `investments_inactive_with_balance`, `investments_transfers_unfinished`, and `products_without_quotes_before_operations` (returning URL and earliest operation datetime needing a quote).
+- **Investing.com Portfolio Command (`products_update_investing_com_portfolio`)**: Uses Playwright (`poetry run playwright install chromium`) to log in to `https://es.investing.com/`, navigate to "Mi Cartera", download the portfolio CSV, and print it to stdout without modifying the database. Accepts `--email`, `--password`, `--portfolio`, `--headed`, `--timeout`, and `--user-data-dir`.
 
 ## 5. Performance & Caching
 - **Indexes (Migration `0067`)**: Composite indexes on `(products, datetime)`, `(investments, datetime)`, `(accounts, datetime)`, `(orders, executed, expiration)`, etc.
@@ -32,3 +33,4 @@
 
 ## 7. Development Rules
 - When modifying code, keep docstrings, `README.md`, and this `AGENTS.md` up to date.
+- Create a descriptive git commit each time a documented change is completed.

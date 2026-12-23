@@ -1,0 +1,183 @@
+from contextlib import contextmanager
+from io import StringIO
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from moneymoney.management.commands.products_update_investing_com_portfolio import Command
+
+
+def test_products_update_investing_com_portfolio_cli_args(self):
+    """
+    Test that the management command passes CLI credentials/options to fetch_portfolio_csv
+    and writes the returned CSV content to stdout.
+    """
+    sample_csv = "Nombre,Símbolo,Último\nApple,AAPL,210.50\n"
+    out = StringIO()
+
+    with patch.object(Command, "fetch_portfolio_csv", return_value=sample_csv) as mock_fetch:
+        call_command(
+            "products_update_investing_com_portfolio",
+            "--email",
+            "user@example.com",
+            "--password",
+            "secret123",
+            "--portfolio",
+            "Mi Cartera Principal",
+            "--headed",
+            "--timeout",
+            "15000",
+            stdout=out,
+        )
+
+    mock_fetch.assert_called_once_with(
+        email="user@example.com",
+        password="secret123",
+        portfolio_name="Mi Cartera Principal",
+        headed=True,
+        timeout=15000,
+        user_data_dir=None,
+    )
+    self.assertIn("Apple,AAPL,210.50", out.getvalue())
+
+
+def test_products_update_investing_com_portfolio_interactive_prompts(self):
+    """
+    Test that missing --email and --password trigger interactive input/getpass prompts.
+    """
+    sample_csv = "Nombre,Símbolo,Último\nTesla,TSLA,250.00\n"
+    out = StringIO()
+
+    with (
+        patch("builtins.input", return_value="prompt@example.com") as mock_input,
+        patch(
+            "moneymoney.management.commands.products_update_investing_com_portfolio.getpass",
+            return_value="prompt_secret",
+        ) as mock_getpass,
+        patch.object(Command, "fetch_portfolio_csv", return_value=sample_csv) as mock_fetch,
+    ):
+        call_command("products_update_investing_com_portfolio", stdout=out)
+
+    mock_input.assert_called_once()
+    mock_getpass.assert_called_once()
+    mock_fetch.assert_called_once_with(
+        email="prompt@example.com",
+        password="prompt_secret",
+        portfolio_name=None,
+        headed=False,
+        timeout=30000,
+        user_data_dir=None,
+    )
+    self.assertIn("Tesla,TSLA,250.00", out.getvalue())
+
+
+def test_products_update_investing_com_portfolio_empty_credentials_error(self):
+    """
+    Test that empty credentials raise a CommandError.
+    """
+    with (
+        patch("builtins.input", return_value=""),
+        patch(
+            "moneymoney.management.commands.products_update_investing_com_portfolio.getpass",
+            return_value="",
+        ),
+    ):
+        with self.assertRaises(CommandError):
+            call_command("products_update_investing_com_portfolio")
+
+
+def test_products_update_investing_com_portfolio_playwright_flow(self):
+    """
+    Test the Playwright workflow: navigate to es.investing.com, accept cookies,
+    authenticate, open 'Mi Cartera', download CSV, and return its text.
+    """
+    expected_csv = "Nombre,Símbolo,Último\nMicrosoft,MSFT,420.00\n"
+    cmd = Command()
+    cmd.stderr = StringIO()
+
+    locators_by_selector = {}
+
+    def make_locator(selector):
+        loc = MagicMock()
+        loc.first = loc
+        locators_by_selector[selector] = loc
+        return loc
+
+    page = MagicMock()
+    page.locator.side_effect = make_locator
+
+    fake_download = MagicMock()
+    fake_download.suggested_filename = "cartera.csv"
+
+    def save_as(path_str):
+        Path(path_str).write_text(expected_csv, encoding="utf-8")
+
+    fake_download.save_as.side_effect = save_as
+
+    @contextmanager
+    def fake_expect_download(timeout=30000):
+        info = MagicMock()
+        info.value = fake_download
+        yield info
+
+    page.expect_download.side_effect = fake_expect_download
+
+    context = MagicMock()
+    context.new_page.return_value = page
+    browser = MagicMock()
+    browser.new_context.return_value = context
+
+    playwright_instance = MagicMock()
+    playwright_instance.chromium.launch.return_value = browser
+
+    @contextmanager
+    def fake_sync_playwright():
+        yield playwright_instance
+
+    with patch.object(cmd, "_get_sync_playwright", return_value=fake_sync_playwright):
+        result = cmd.fetch_portfolio_csv(
+            email="user@example.com",
+            password="secret",
+            portfolio_name="Acciones",
+            headed=False,
+            timeout=10000,
+        )
+
+    self.assertEqual(result, expected_csv)
+    page.goto.assert_called_once_with(
+        "https://es.investing.com/",
+        wait_until="domcontentloaded",
+        timeout=10000,
+    )
+    locators_by_selector["input[name='email']"].fill.assert_called_once_with("user@example.com")
+    locators_by_selector["input[name='password']"].fill.assert_called_once_with("secret")
+    locators_by_selector["a:has-text('Mi Cartera')"].click.assert_called_once()
+    locators_by_selector['a:has-text("Acciones")'].click.assert_called_once()
+    locators_by_selector["a.downloadDataBtn"].click.assert_called_once()
+    context.close.assert_called_once()
+    browser.close.assert_called_once()
+
+
+def test_products_update_investing_com_portfolio_missing_browser_error(self):
+    """
+    Test that a missing Playwright Chromium executable produces a clear CommandError.
+    """
+    cmd = Command()
+    cmd.stderr = StringIO()
+
+    playwright_instance = MagicMock()
+    playwright_instance.chromium.launch.side_effect = RuntimeError(
+        "BrowserType.launch: Executable doesn't exist at /tmp/chrome"
+    )
+
+    @contextmanager
+    def fake_sync_playwright():
+        yield playwright_instance
+
+    with patch.object(cmd, "_get_sync_playwright", return_value=fake_sync_playwright):
+        with self.assertRaises(CommandError) as ctx:
+            cmd.fetch_portfolio_csv(email="user@example.com", password="secret")
+
+    self.assertIn("poetry run playwright install chromium", str(ctx.exception))
