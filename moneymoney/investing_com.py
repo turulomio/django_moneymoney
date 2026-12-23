@@ -145,10 +145,16 @@ class InvestingCom:
         """
         Download the Investing.com portfolio CSV safely using curl (no shell=True)
         with the URL and headers extracted from `curl_command`.
+
+        Note: `--compressed` and `Accept-Encoding` are intentionally omitted because
+        Investing.com sends a non-standard `Content-Encoding: UTF-8` header that
+        causes curl to fail with exit code 61 when `--compressed` is enabled.
         """
         url, headers = cls.parse_curl_command(curl_command)
-        cmd = ["curl", "-sS", "-L", "--compressed", "--max-time", str(timeout)]
+        cmd = ["curl", "-sS", "-L", "--max-time", str(timeout)]
         for header in headers:
+            if header.lower().startswith("accept-encoding:"):
+                continue
             cmd.extend(["-H", header])
         cmd.append(url)
 

@@ -71,6 +71,7 @@ def test_investing_com_parse_and_from_curl(self):
         "curl 'https://es.investing.com/portfolio/service/Export?portfolio_id=6701551&exptype=csv' \\\n"
         "  --compressed \\\n"
         "  -H 'User-Agent: Mozilla/5.0' \\\n"
+        "  -H 'Accept-Encoding: gzip, deflate, br, zstd' \\\n"
         "  -H 'Referer: https://es.investing.com/portfolio/' \\\n"
         "  -b 'PHPSESSID=abc; cf_clearance=xyz'"
     )
@@ -101,7 +102,8 @@ def test_investing_com_parse_and_from_curl(self):
     mock_run.assert_called_once()
     called_cmd = mock_run.call_args.args[0]
     self.assertEqual(called_cmd[0], "curl")
-    self.assertIn("--compressed", called_cmd)
+    self.assertNotIn("--compressed", called_cmd)
+    self.assertFalse(any("accept-encoding" in arg.lower() for arg in called_cmd))
     self.assertEqual(called_cmd[-1], url)
     self.assertEqual(ic.lol, [["Repsol", "REP", "BME"]])
 
