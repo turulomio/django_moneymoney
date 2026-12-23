@@ -144,12 +144,18 @@ class InvestingCom:
             else:
                 i += 1
 
-        if not url:
+        if not url or any(c in url for c in ("\r", "\n", "\x00")):
             raise ValueError("No valid https://*.investing.com URL found in investing_com_curl")
 
         parsed = urlparse(url)
         hostname = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or not (hostname == "investing.com" or hostname.endswith(".investing.com")):
+        if (
+            parsed.scheme != "https"
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.port not in (None, 443)
+            or not (hostname == "investing.com" or hostname.endswith(".investing.com"))
+        ):
             raise ValueError("Only https://*.investing.com URLs are allowed in investing_com_curl")
 
         sanitized_headers = []
@@ -179,11 +185,11 @@ class InvestingCom:
         cmd = [
             "curl",
             "-sS",
-            "-L",
+            "--globoff",
             "--proto",
             "=https",
-            "--proto-redir",
-            "=https",
+            "--max-filesize",
+            "10485760",
             "--max-time",
             str(timeout),
         ]
@@ -193,7 +199,7 @@ class InvestingCom:
             cmd.extend(["-H", header])
         cmd.extend(["--", url])
 
-        result = run(cmd, capture_output=True, check=False)
+        result = run(cmd, capture_output=True, check=False, timeout=timeout + 5)
         if result.returncode != 0:
             err = result.stderr.decode("utf-8", errors="replace").strip()
             raise ValueError(f"curl failed with exit code {result.returncode}: {err}")

@@ -93,11 +93,15 @@ def test_investing_com_parse_and_from_curl(self):
         investing_com.InvestingCom.parse_curl_command("")
     with self.assertRaises(ValueError):
         investing_com.InvestingCom.parse_curl_command("-H 'Cookie: a=1'")
-    # SSRF / non-investing.com / non-HTTPS rejected
+    # SSRF / non-investing.com / non-HTTPS / userinfo / non-443 port rejected
     with self.assertRaises(ValueError):
         investing_com.InvestingCom.parse_curl_command("'http://127.0.0.1:8000/admin' -H 'Cookie: a=1'")
     with self.assertRaises(ValueError):
         investing_com.InvestingCom.parse_curl_command("'https://evil.example.com/export' -H 'Cookie: a=1'")
+    with self.assertRaises(ValueError):
+        investing_com.InvestingCom.parse_curl_command("'https://user@es.investing.com/export' -H 'Cookie: a=1'")
+    with self.assertRaises(ValueError):
+        investing_com.InvestingCom.parse_curl_command("'https://es.investing.com:8443/export' -H 'Cookie: a=1'")
     # curl -H @file local file read rejected
     with self.assertRaises(ValueError):
         investing_com.InvestingCom.parse_curl_command(
@@ -117,6 +121,9 @@ def test_investing_com_parse_and_from_curl(self):
     mock_run.assert_called_once()
     called_cmd = mock_run.call_args.args[0]
     self.assertEqual(called_cmd[0], "curl")
+    self.assertIn("--globoff", called_cmd)
+    self.assertIn("--max-filesize", called_cmd)
+    self.assertNotIn("-L", called_cmd)
     self.assertNotIn("--compressed", called_cmd)
     self.assertFalse(any("accept-encoding" in arg.lower() for arg in called_cmd))
     self.assertEqual(called_cmd[-1], url)
