@@ -61,9 +61,33 @@ This is the backend of the [MoneyMoney](https://github.com/turulomio/moneymoney)
    poetry run python manage.py runserver
    ```
 
+### Configuring `Profile.investing_com_curl` (Investing.com Auto-Update)
+The `Profile` model exposes a single `investing_com_curl` field (via `GET`/`PUT /profile/`) used by `POST /products/update/` (with `auto=true`) and the `products_autoupdate_not_found` command to download your Investing.com portfolio CSV automatically.
+
+#### How to obtain the value
+1. Log in to [Investing.com](https://es.investing.com/) in your browser and open **Mi Cartera**.
+2. Open DevTools (`F12`) → **Network** tab, then click the **CSV Export** button.
+3. Locate the `GET` request to `https://es.investing.com/portfolio/service/Export?portfolio_id=...&exptype=csv`.
+4. Right-click the request → **Copy → Copy as cURL (POSIX)**.
+5. Paste the parameters into `investing_com_curl` **without the leading `curl` command** (a leading `curl` and multiline `\` continuations are also accepted if pasted as-is).
+
+#### Example value for `investing_com_curl`
+```text
+'https://es.investing.com/portfolio/service/Export?portfolio_id=6701551&exptype=csv' \
+  -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0' \
+  -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
+  -H 'Accept-Language: es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7' \
+  -H 'Referer: https://es.investing.com/portfolio/?portfolioID=...' \
+  -H 'Cookie: PHPSESSID=...; cf_clearance=...; accessToken=...'
+```
+
+#### Parsing & Security Notes
+- **Supported options**: positional `https://` URL (or `--url`), `-H` / `--header`, `-A` / `--user-agent`, `-e` / `--referer`, and `-b` / `--cookie`.
+- **Automatic header cleanup**: `--compressed` and `Accept-Encoding` headers are automatically omitted because Investing.com returns a non-standard `Content-Encoding: UTF-8` header that causes `curl --compressed` to fail with exit code 61.
+- **Safe execution**: Parameters are parsed with `shlex.split` and executed via `subprocess.run(..., shell=False)` using only allowlisted flags (`--proto =https`, `--proto-redir =https`, `--max-time`, `-H`, `--`).
+- **Validation**: Only `https://` URLs on `investing.com` or `*.investing.com` are accepted; dangerous flags (`-o`, `-O`, `-K`, `--config`, `-d`, `-F`, etc.) are ignored; headers starting with `@` (file inclusion) or containing CR/LF/NUL characters are rejected.
+
 ### Management Commands
-- **Automatic Investing.com Portfolio Update via Profile (`/products/update/` with `auto=true`)**:
-  Configure `investing_com_curl` in `/profile/` with the cURL command (or its parameters) copied from your browser's DevTools ("Copy as cURL") for the Investing.com CSV export request.
 - **Download Investing.com Portfolio CSV**:
   Requires installing Playwright's Chromium browser once (`poetry run playwright install chromium`).
   ```bash

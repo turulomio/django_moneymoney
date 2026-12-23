@@ -2132,6 +2132,15 @@ class Accountstransfers(models.Model):
         }
 
 class Profile(models.Model):
+    """
+    Per-user preferences and configuration.
+
+    `investing_com_curl` stores the cURL parameters (without the leading `curl`
+    binary, though a leading `curl` is also tolerated) for the Investing.com
+    portfolio CSV export request (e.g. copied from browser DevTools "Copy as cURL"):
+    URL (`https://*.investing.com/...`) plus headers (`-H`, `-A`, `-e`, `-b`).
+    Parsed and executed safely by `InvestingCom.from_curl()` without `shell=True`.
+    """
     user = models.OneToOneField(User, on_delete=models.CASCADE, primary_key=True)
     favorites= models.ManyToManyField(Products)
     currency = models.CharField(max_length=4,  blank=False,  null=False, choices=settings.CURRENCIES_CHOICES, default="EUR")

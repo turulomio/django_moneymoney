@@ -1652,6 +1652,13 @@ def ProductsUpdate(request):
     return JsonResponse( r, encoder=myjsonencoder.MyJSONEncoderDecimalsAsFloat,     safe=False)
     
 class Profile(APIView):
+    """
+    Retrieve and update the authenticated user's profile.
+
+    `investing_com_curl` accepts the cURL parameters (URL and `-H`/`-A`/`-e`/`-b`
+    headers, without the leading `curl`, or a full browser "Copy as cURL" snippet)
+    used by `ProductsUpdate(auto=true)` to download the Investing.com CSV portfolio.
+    """
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
