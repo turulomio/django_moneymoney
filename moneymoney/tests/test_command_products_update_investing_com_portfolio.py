@@ -310,10 +310,13 @@ def test_products_update_investing_com_portfolio_writes_log_file_without_passwor
         page.title.return_value = "Investing.com"
         page.locator.side_effect = locator_side_effect
 
+        cmd._redacted_secret = "SuperSecretPassword123!"
         cmd._init_log_file(str(log_path))
         cmd._authenticate(page, "user@example.com", "SuperSecretPassword123!", timeout=5000)
+        cmd._log("Playwright error with value='SuperSecretPassword123!'")
 
         log_text = log_path.read_text(encoding="utf-8")
         self.assertIn("MATCH [login_submit]", log_text)
         self.assertIn("Login submit button clicked", log_text)
+        self.assertIn("value='***'", log_text)
         self.assertNotIn("SuperSecretPassword123!", log_text)

@@ -25,6 +25,7 @@ class Command(BaseCommand):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._log_path = None
+        self._redacted_secret = None
 
     COOKIE_ACCEPT_SELECTORS = (
         "#onetrust-accept-btn-handler",
@@ -34,14 +35,14 @@ class Command(BaseCommand):
     )
 
     LOGIN_TRIGGER_SELECTORS = (
+        "button:has-text('Iniciar sesión')",
+        "a:has-text('Iniciar sesión')",
         "button[aria-label*='iniciar sesion' i], a[aria-label*='iniciar sesion' i], [aria-label*='iniciar sesion' i]",
         "button[aria-label*='iniciar sesión' i], a[aria-label*='iniciar sesión' i], [aria-label*='iniciar sesión' i]",
         "button[title*='iniciar sesion' i], a[title*='iniciar sesion' i], button[title*='iniciar sesión' i], a[title*='iniciar sesión' i]",
         "button:has-text('iniciar sesion')",
         "a:has-text('iniciar sesion')",
         "[role='button']:has-text('iniciar sesion')",
-        "button:has-text('Iniciar sesión')",
-        "a:has-text('Iniciar sesión')",
         "[data-test='login-btn']",
         "a:has-text('Acceder')",
     )
@@ -171,13 +172,68 @@ class Command(BaseCommand):
         self.stderr.write(f"Log de ejecución: {self._log_path}")
 
     def _log(self, message):
-        """Append a timestamped line to the execution log file if configured."""
+        """Append a timestamped line to the execution log file if configured, redacting secrets."""
         if self._log_path is None:
             return
+        if self._redacted_secret:
+            message = message.replace(self._redacted_secret, "***")
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
         with self._log_path.open("a", encoding="utf-8") as fh:
             fh.write(f"[{timestamp}] {message}\n")
             fh.flush()
+
+    def _log_login_dom_snapshot(self, page):
+        """Log relevant login modal DOM, visible alerts, and iframes for debugging."""
+        try:
+            frames_info = [
+                {"name": getattr(f, "name", ""), "url": getattr(f, "url", "")}
+                for f in getattr(page, "frames", [])
+            ]
+            if frames_info:
+                self._log(f"DOM SNAPSHOT frames ({len(frames_info)}): {frames_info}")
+        except Exception as exc:
+            self._log(f"DOM SNAPSHOT frames error: {type(exc).__name__}: {exc}")
+
+        try:
+            snapshot = page.evaluate(
+                """() => {
+                    const submit = document.querySelector("[data-test='sign-in-submit-button']");
+                    const container =
+                        (submit && (submit.closest("[role='dialog']") || submit.closest("form") || submit.parentElement)) ||
+                        document.querySelector("[role='dialog']") ||
+                        document.querySelector("form");
+                    const clone = container ? container.cloneNode(true) : null;
+                    if (clone) {
+                        clone.querySelectorAll("input[type='password']").forEach(el => {
+                            el.setAttribute("value", "***");
+                        });
+                    }
+                    const alerts = Array.from(
+                        document.querySelectorAll("[role='alert'], [data-test*='error'], .error, [class*='error'], [class*='Error']")
+                    )
+                        .map(el => (el.innerText || "").trim())
+                        .filter(Boolean);
+                    return {
+                        url: window.location.href,
+                        title: document.title,
+                        alerts: alerts.slice(0, 10),
+                        containerTag: container ? container.tagName : null,
+                        containerHtml: clone ? clone.outerHTML.slice(0, 8000) : null,
+                    };
+                }"""
+            )
+            if isinstance(snapshot, dict):
+                self._log(
+                    f"DOM SNAPSHOT url={snapshot.get('url')} title={snapshot.get('title')!r} "
+                    f"alerts={snapshot.get('alerts')}"
+                )
+                if snapshot.get("containerHtml"):
+                    self._log(
+                        f"DOM SNAPSHOT container<{snapshot.get('containerTag')}>:\n"
+                        f"{snapshot.get('containerHtml')}"
+                    )
+        except Exception as exc:
+            self._log(f"DOM SNAPSHOT evaluate error: {type(exc).__name__}: {exc}")
 
     def _describe_locator(self, locator):
         """Return a safe diagnostic string describing a locator's state."""
@@ -290,28 +346,56 @@ class Command(BaseCommand):
         submit_btn = self._find_first_visible(page, self.LOGIN_SUBMIT_SELECTORS, timeout=timeout, label="login_submit")
         if submit_btn is None:
             raise CommandError("No se encontró el botón para enviar el formulario de inicio de sesión.")
-        self._log(f"Clicking login submit button ({self._describe_locator(submit_btn)})")
-        submit_btn.click()
-        self._log("Login submit button clicked")
 
-        # Wait for the login form and trigger button to disappear to confirm authentication.
+        auth_keywords = ("login", "signin", "sign-in", "auth", "session", "token", "captcha", "turnstile", "challenge")
+
+        def _on_response(response):
+            try:
+                url = getattr(response, "url", "")
+                status = getattr(response, "status", None)
+                lower_url = url.lower()
+                if any(k in lower_url for k in auth_keywords) or (isinstance(status, int) and status >= 400):
+                    body_preview = ""
+                    if any(k in lower_url for k in auth_keywords):
+                        try:
+                            body_preview = response.text()[:500]
+                        except Exception:
+                            body_preview = ""
+                    self._log(f"HTTP RESPONSE status={status} url={url} body={body_preview!r}")
+            except Exception:
+                pass
+
+        has_listener = hasattr(page, "on") and hasattr(page, "remove_listener")
+        if has_listener:
+            page.on("response", _on_response)
+
         try:
-            self._log("Waiting for password input to hide")
-            password_input.wait_for(state="hidden", timeout=timeout)
-            self._log("Password input hidden; waiting for login trigger button to hide")
-            login_btn.wait_for(state="hidden", timeout=timeout)
-            self._log("Login confirmed (form and login trigger hidden)")
-        except Exception as exc:
-            self._log(
-                f"Login confirmation timed out: {type(exc).__name__}: {exc} | "
-                f"password_input=({self._describe_locator(password_input)}) | "
-                f"submit_btn=({self._describe_locator(submit_btn)}) | "
-                f"login_btn=({self._describe_locator(login_btn)})"
-            )
-            raise CommandError(
-                "La autenticación no se completó dentro del tiempo esperado. "
-                "Comprueba tus credenciales o ejecuta el comando con --headed si requiere verificación manual."
-            ) from exc
+            self._log(f"Clicking login submit button ({self._describe_locator(submit_btn)})")
+            submit_btn.click()
+            self._log("Login submit button clicked")
+
+            # Wait for the login form and trigger button to disappear to confirm authentication.
+            try:
+                self._log("Waiting for password input to hide")
+                password_input.wait_for(state="hidden", timeout=timeout)
+                self._log("Password input hidden; waiting for login trigger button to hide")
+                login_btn.wait_for(state="hidden", timeout=timeout)
+                self._log("Login confirmed (form and login trigger hidden)")
+            except Exception as exc:
+                self._log(
+                    f"Login confirmation timed out: {type(exc).__name__}: {exc} | "
+                    f"password_input=({self._describe_locator(password_input)}) | "
+                    f"submit_btn=({self._describe_locator(submit_btn)}) | "
+                    f"login_btn=({self._describe_locator(login_btn)})"
+                )
+                self._log_login_dom_snapshot(page)
+                raise CommandError(
+                    "La autenticación no se completó dentro del tiempo esperado. "
+                    "Comprueba tus credenciales o ejecuta el comando con --headed si requiere verificación manual."
+                ) from exc
+        finally:
+            if has_listener:
+                page.remove_listener("response", _on_response)
 
     def _open_portfolio(self, page, portfolio_name, timeout):
         """Click on 'Mi Cartera' and optionally select a specific portfolio tab."""
@@ -404,6 +488,7 @@ class Command(BaseCommand):
         log_file=None,
     ):
         """Launch Chromium with Playwright, log in to es.investing.com, download portfolio CSV, and return its text."""
+        self._redacted_secret = password
         self._init_log_file(log_file)
         self._log(
             f"Starting fetch_portfolio_csv (email={email!r}, portfolio={portfolio_name!r}, "
