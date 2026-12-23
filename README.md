@@ -64,12 +64,18 @@ This is the backend of the [MoneyMoney](https://github.com/turulomio/moneymoney)
 ### Configuring `Profile.investing_com_curl` (Investing.com Auto-Update)
 The `Profile` model exposes a single `investing_com_curl` field (via `GET`/`PUT /profile/`) used by `POST /products/update/` (with `auto=true`) and the `products_autoupdate_not_found` command to download your Investing.com portfolio CSV automatically.
 
-#### How to obtain the value
-1. Log in to [Investing.com](https://es.investing.com/) in your browser and open **Mi Cartera**.
-2. Open DevTools (`F12`) → **Network** tab, then click the **CSV Export** button.
+#### How to obtain and verify the value
+1. Log in to [Investing.com](https://es.investing.com/) in **Firefox** and open **Mi Cartera**.
+2. Open **Developer Tools** (`F12`) → **Network** tab, then click the **CSV Export** button.
 3. Locate the `GET` request to `https://es.investing.com/portfolio/service/Export?portfolio_id=...&exptype=csv`.
-4. Right-click the request → **Copy → Copy as cURL (POSIX)**.
-5. Paste the parameters into `investing_com_curl` **without the leading `curl` command** (a leading `curl` and multiline `\` continuations are also accepted if pasted as-is).
+4. Extract the `curl` parameters using either method:
+   - **Direct**: Right-click the `GET` request → **Copy → Copy as cURL (POSIX)**.
+   - **From HAR / request dump with an AI assistant**: Copy the `GET` request (e.g., **Copy → Copy All as HAR** or the request headers/URL) from Firefox Developer Tools and ask an AI assistant to build the equivalent `curl` command, iterating and testing it in your terminal (without `--compressed`, see below) until running `curl ...` outputs the portfolio CSV directly.
+5. Verify the command returns valid CSV rows (not an HTML page or `curl (61)` error), then paste all parameters **without the leading `curl` command** into `investing_com_curl` in `/profile/` (a leading `curl` and multiline `\` continuations are also accepted if pasted as-is).
+6. Optionally verify the saved profile configuration end-to-end with:
+   ```bash
+   poetry run python manage.py products_update_investing_com_portfolio
+   ```
 
 #### Example value for `investing_com_curl`
 ```text
