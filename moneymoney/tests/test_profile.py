@@ -138,3 +138,31 @@ def test_investing_com_parse_and_from_curl(self):
         {"auto": True},
         status.HTTP_400_BAD_REQUEST,
     )
+
+    # Test ProductsUpdate auto=true end-to-end with a valid 39-column Investing.com CSV
+    self.user_authorized_1.profile.investing_com_curl = curl_cmd
+    self.user_authorized_1.profile.save()
+    csv_39_cols = (
+        '"Nombre","Símbolo","Mercado","Último","Compra","Venta","Horario ampliado","Horario ampliado (%)",'
+        '"Apertura","Anterior","Máximo","Mínimo","Var.","% var.","Vol.","Fecha próx. resultados","Fecha/Hora",'
+        '"Cap. mercado","Ingresos","Vol. promedio (3m)","BPA","PER","Beta","Dividendo","Rendimiento",'
+        '"5 minutos","15 minutos","30 minutos","1 hora","5 horas","Diario","Semanal","Mensual",'
+        '"Diario","Semanal","Mensual","Anual","1 año","3 años"\n'
+        '"Renta 4 Renta Fija 6 Meses FI","0P0000KY8J","BME","12,851","-","-","--","--",'
+        '"12,851","12,848","12,851","12,851","+0,003","+0,02%","-","--","21/12",'
+        '"-","","-","-","-","-","-","-","","","","","","Compra fuerte","Compra fuerte","Compra fuerte",'
+        '"0,02%","0,04%","0,21%","2,19%","2,18%","8,74%"\n'
+    ).encode("utf-8")
+    mock_39 = MagicMock(returncode=0, stdout=csv_39_cols, stderr=b"")
+    with patch("moneymoney.investing_com.run", return_value=mock_39):
+        res = tests_helpers.client_post(
+            self,
+            self.client_authorized_1,
+            "/products/update/",
+            {"auto": True},
+            status.HTTP_200_OK,
+        )
+    self.assertIsInstance(res, list)
+    self.assertEqual(len(res), 1)
+    self.assertEqual(res[0]["code"], "0P0000KY8J#BME")
+    self.assertIsNotNone(res[0]["product"])
