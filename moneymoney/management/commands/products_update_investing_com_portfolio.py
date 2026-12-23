@@ -49,6 +49,7 @@ class Command(BaseCommand):
     )
 
     EMAIL_AUTH_METHOD_SELECTORS = (
+        "[data-test='social-auth-button-email'], button:has-text('Inicie sesión con Email')",
         "button:has-text('Iniciar sesión con correo electrónico')",
         "button:has-text('Continuar con correo electrónico')",
         "button:has-text('Sign in with Email')",
@@ -197,8 +198,8 @@ class Command(BaseCommand):
 
         login_btn.click()
 
-        # Newer Investing.com modals may present an email login choice before showing inputs.
-        email_method_btn = self._find_first_visible(page, self.EMAIL_AUTH_METHOD_SELECTORS, timeout=3000)
+        # Investing.com's login modal can take ~20s to render the email auth option.
+        email_method_btn = self._find_first_visible(page, self.EMAIL_AUTH_METHOD_SELECTORS, timeout=timeout)
         if email_method_btn is not None:
             email_method_btn.click()
 

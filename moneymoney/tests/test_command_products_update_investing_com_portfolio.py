@@ -251,3 +251,33 @@ def test_products_update_investing_com_portfolio_stops_if_not_authenticated(self
     self.assertIn("No se pudo autenticar", str(ctx.exception))
     self.assertIn("Just a moment...", str(ctx.exception))
     mock_open_portfolio.assert_not_called()
+
+
+def test_products_update_investing_com_portfolio_social_auth_email_button(self):
+    """
+    Test that _authenticate waits with the full timeout for the 'Inicie sesión con Email'
+    ([data-test='social-auth-button-email']) button and clicks it before filling credentials.
+    """
+    expected_selector = "[data-test='social-auth-button-email'], button:has-text('Inicie sesión con Email')"
+    self.assertEqual(Command.EMAIL_AUTH_METHOD_SELECTORS[0], expected_selector)
+
+    cmd = Command()
+    cmd.stderr = StringIO()
+
+    locators = {}
+
+    def locator_side_effect(selector):
+        loc = MagicMock()
+        loc.first = loc
+        locators[selector] = loc
+        return loc
+
+    page = MagicMock()
+    page.locator.side_effect = locator_side_effect
+
+    cmd._authenticate(page, "user@example.com", "secret", timeout=30000)
+
+    locators[expected_selector].wait_for.assert_called_once_with(state="visible", timeout=30000)
+    locators[expected_selector].click.assert_called_once()
+    locators["input[name='email']"].fill.assert_called_once_with("user@example.com")
+    locators["input[name='password']"].fill.assert_called_once_with("secret")
