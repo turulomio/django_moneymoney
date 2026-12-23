@@ -39,6 +39,7 @@ def test_products_update_investing_com_portfolio_cli_args(self):
         headed=True,
         timeout=15000,
         user_data_dir=None,
+        log_file=Command.DEFAULT_LOG_FILE,
     )
     self.assertIn("Apple,AAPL,210.50", out.getvalue())
 
@@ -69,6 +70,7 @@ def test_products_update_investing_com_portfolio_interactive_prompts(self):
         headed=False,
         timeout=30000,
         user_data_dir=None,
+        log_file=Command.DEFAULT_LOG_FILE,
     )
     self.assertIn("Tesla,TSLA,250.00", out.getvalue())
 
@@ -282,3 +284,36 @@ def test_products_update_investing_com_portfolio_social_auth_email_button(self):
     locators["input[name='email']"].fill.assert_called_once_with("user@example.com")
     locators["input[name='password']"].fill.assert_called_once_with("secret")
     locators["[data-test='sign-in-submit-button']"].click.assert_called_once()
+
+
+def test_products_update_investing_com_portfolio_writes_log_file_without_password(self):
+    """
+    Test that passing log_file writes detailed step logs and never logs the password.
+    """
+    from tempfile import TemporaryDirectory
+
+    cmd = Command()
+    cmd.stderr = StringIO()
+
+    with TemporaryDirectory() as tmp_dir:
+        log_path = Path(tmp_dir) / "run.log"
+        locators = {}
+
+        def locator_side_effect(selector):
+            loc = MagicMock()
+            loc.first = loc
+            locators[selector] = loc
+            return loc
+
+        page = MagicMock()
+        page.url = "https://es.investing.com/"
+        page.title.return_value = "Investing.com"
+        page.locator.side_effect = locator_side_effect
+
+        cmd._init_log_file(str(log_path))
+        cmd._authenticate(page, "user@example.com", "SuperSecretPassword123!", timeout=5000)
+
+        log_text = log_path.read_text(encoding="utf-8")
+        self.assertIn("MATCH [login_submit]", log_text)
+        self.assertIn("Login submit button clicked", log_text)
+        self.assertNotIn("SuperSecretPassword123!", log_text)

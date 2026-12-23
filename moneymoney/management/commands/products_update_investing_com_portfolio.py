@@ -1,3 +1,4 @@
+from datetime import datetime
 from getpass import getpass
 from json import dumps as json_dumps
 from pathlib import Path
@@ -19,6 +20,11 @@ class Command(BaseCommand):
     )
 
     BASE_URL = "https://es.investing.com/"
+    DEFAULT_LOG_FILE = "products_update_investing_com_portfolio.log"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._log_path = None
 
     COOKIE_ACCEPT_SELECTORS = (
         "#onetrust-accept-btn-handler",
@@ -144,6 +150,53 @@ class Command(BaseCommand):
             default=None,
             help="Optional path to a persistent Chromium profile directory to reuse sessions.",
         )
+        parser.add_argument(
+            "--log-file",
+            type=str,
+            default=self.DEFAULT_LOG_FILE,
+            help=(
+                "Path to write detailed execution logs "
+                f"(default: {self.DEFAULT_LOG_FILE})."
+            ),
+        )
+
+    def _init_log_file(self, log_file):
+        """Initialize/truncate the execution log file and record its path."""
+        if not log_file:
+            self._log_path = None
+            return
+        self._log_path = Path(log_file).resolve()
+        self._log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._log_path.write_text("", encoding="utf-8")
+        self.stderr.write(f"Log de ejecución: {self._log_path}")
+
+    def _log(self, message):
+        """Append a timestamped line to the execution log file if configured."""
+        if self._log_path is None:
+            return
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        with self._log_path.open("a", encoding="utf-8") as fh:
+            fh.write(f"[{timestamp}] {message}\n")
+            fh.flush()
+
+    def _describe_locator(self, locator):
+        """Return a safe diagnostic string describing a locator's state."""
+        parts = []
+        for label, fn_name in (("visible", "is_visible"), ("enabled", "is_enabled")):
+            try:
+                val = getattr(locator, fn_name)()
+                if isinstance(val, bool):
+                    parts.append(f"{label}={val}")
+            except Exception as exc:
+                parts.append(f"{label}=err({type(exc).__name__})")
+        try:
+            text = locator.inner_text(timeout=500)
+            if isinstance(text, str):
+                compact = " ".join(text.split())
+                parts.append(f"text={compact!r}")
+        except Exception:
+            pass
+        return ", ".join(parts) if parts else "state=unknown"
 
     def _get_credentials(self, options):
         """Return (email, password) from CLI options or interactive prompts."""
@@ -160,30 +213,38 @@ class Command(BaseCommand):
 
         return email, password
 
-    def _find_first_visible(self, page, selectors, timeout=3000):
+    def _find_first_visible(self, page, selectors, timeout=3000, label="element"):
         """Return the first visible locator matching any selector in `selectors`, or None."""
+        self._log(f"Searching for {label} (timeout={timeout}ms, {len(selectors)} selector(s))")
         for selector in selectors:
             locator = page.locator(selector).first
             try:
                 locator.wait_for(state="visible", timeout=timeout)
+                self._log(f"  MATCH [{label}] selector={selector!r} ({self._describe_locator(locator)})")
                 return locator
-            except Exception:
+            except Exception as exc:
+                self._log(f"  MISS  [{label}] selector={selector!r} -> {type(exc).__name__}: {exc}")
                 continue
+        self._log(f"  NOT FOUND [{label}] after trying all selectors")
         return None
 
     def _dismiss_cookies(self, page):
         """Accept cookie consent banner if displayed."""
-        cookie_btn = self._find_first_visible(page, self.COOKIE_ACCEPT_SELECTORS, timeout=3000)
+        cookie_btn = self._find_first_visible(page, self.COOKIE_ACCEPT_SELECTORS, timeout=3000, label="cookie_accept")
         if cookie_btn is not None:
+            self._log("Clicking cookie accept button")
             cookie_btn.click()
 
     def _authenticate(self, page, email, password, timeout, allow_existing_session=False):
         """Open the login dialog on es.investing.com, submit credentials, and verify authentication."""
-        login_btn = self._find_first_visible(page, self.LOGIN_TRIGGER_SELECTORS, timeout=2000)
+        login_btn = self._find_first_visible(page, self.LOGIN_TRIGGER_SELECTORS, timeout=2000, label="login_trigger")
         if login_btn is None:
             if allow_existing_session:
-                user_menu = self._find_first_visible(page, self.AUTHENTICATED_USER_SELECTORS, timeout=2000)
+                user_menu = self._find_first_visible(
+                    page, self.AUTHENTICATED_USER_SELECTORS, timeout=2000, label="authenticated_user"
+                )
                 if user_menu is not None:
+                    self._log("Existing authenticated session detected")
                     self.stderr.write("Sesión autenticada existente detectada.")
                     return
             try:
@@ -191,42 +252,62 @@ class Command(BaseCommand):
             except Exception:
                 current_title = ""
             current_url = getattr(page, "url", self.BASE_URL)
+            self._log(f"Authentication aborted: login trigger not found (url={current_url}, title={current_title!r})")
             raise CommandError(
                 "No se pudo autenticar: no se encontró el botón de inicio de sesión "
                 f"(URL: {current_url}, título: {current_title!r}). "
                 "Ejecuta el comando con --headed para comprobar si hay verificación o cambios en la página."
             )
 
+        self._log("Clicking login trigger button")
         login_btn.click()
 
         # Investing.com's login modal can take ~20s to render the email auth option.
-        email_method_btn = self._find_first_visible(page, self.EMAIL_AUTH_METHOD_SELECTORS, timeout=timeout)
+        email_method_btn = self._find_first_visible(
+            page, self.EMAIL_AUTH_METHOD_SELECTORS, timeout=timeout, label="email_auth_method"
+        )
         if email_method_btn is not None:
+            self._log("Clicking email auth method button")
             email_method_btn.click()
 
-        email_input = self._find_first_visible(page, self.EMAIL_INPUT_SELECTORS, timeout=timeout)
+        email_input = self._find_first_visible(page, self.EMAIL_INPUT_SELECTORS, timeout=timeout, label="email_input")
         if email_input is None:
             raise CommandError(
                 "No se encontró el campo de correo electrónico en el formulario de inicio de sesión. "
                 "Si aparece una verificación humana/CAPTCHA, ejecuta el comando con --headed."
             )
+        self._log(f"Filling email input with {email!r}")
         email_input.fill(email)
 
-        password_input = self._find_first_visible(page, self.PASSWORD_INPUT_SELECTORS, timeout=timeout)
+        password_input = self._find_first_visible(
+            page, self.PASSWORD_INPUT_SELECTORS, timeout=timeout, label="password_input"
+        )
         if password_input is None:
             raise CommandError("No se encontró el campo de contraseña en el formulario de inicio de sesión.")
+        self._log("Filling password input (redacted)")
         password_input.fill(password)
 
-        submit_btn = self._find_first_visible(page, self.LOGIN_SUBMIT_SELECTORS, timeout=timeout)
+        submit_btn = self._find_first_visible(page, self.LOGIN_SUBMIT_SELECTORS, timeout=timeout, label="login_submit")
         if submit_btn is None:
             raise CommandError("No se encontró el botón para enviar el formulario de inicio de sesión.")
+        self._log(f"Clicking login submit button ({self._describe_locator(submit_btn)})")
         submit_btn.click()
+        self._log("Login submit button clicked")
 
         # Wait for the login form and trigger button to disappear to confirm authentication.
         try:
+            self._log("Waiting for password input to hide")
             password_input.wait_for(state="hidden", timeout=timeout)
+            self._log("Password input hidden; waiting for login trigger button to hide")
             login_btn.wait_for(state="hidden", timeout=timeout)
+            self._log("Login confirmed (form and login trigger hidden)")
         except Exception as exc:
+            self._log(
+                f"Login confirmation timed out: {type(exc).__name__}: {exc} | "
+                f"password_input=({self._describe_locator(password_input)}) | "
+                f"submit_btn=({self._describe_locator(submit_btn)}) | "
+                f"login_btn=({self._describe_locator(login_btn)})"
+            )
             raise CommandError(
                 "La autenticación no se completó dentro del tiempo esperado. "
                 "Comprueba tus credenciales o ejecuta el comando con --headed si requiere verificación manual."
@@ -234,12 +315,16 @@ class Command(BaseCommand):
 
     def _open_portfolio(self, page, portfolio_name, timeout):
         """Click on 'Mi Cartera' and optionally select a specific portfolio tab."""
-        portfolio_link = self._find_first_visible(page, self.PORTFOLIO_LINK_SELECTORS, timeout=timeout)
+        portfolio_link = self._find_first_visible(
+            page, self.PORTFOLIO_LINK_SELECTORS, timeout=timeout, label="portfolio_link"
+        )
         if portfolio_link is None:
             raise CommandError("No se encontró el enlace 'Mi Cartera' en es.investing.com.")
 
+        self._log("Clicking 'Mi Cartera' link")
         portfolio_link.click()
         page.wait_for_load_state("domcontentloaded", timeout=timeout)
+        self._log(f"Portfolio page loaded (url={getattr(page, 'url', '')})")
 
         if portfolio_name:
             escaped_name = json_dumps(portfolio_name)
@@ -251,26 +336,34 @@ class Command(BaseCommand):
                     f"li:has-text({escaped_name})",
                 ),
                 timeout=timeout,
+                label=f"portfolio_tab:{portfolio_name}",
             )
             if tab is None:
                 raise CommandError(f"No se encontró la cartera '{portfolio_name}' dentro de Mi Cartera.")
+            self._log(f"Clicking portfolio tab {portfolio_name!r}")
             tab.click()
             page.wait_for_load_state("domcontentloaded", timeout=timeout)
 
     def _download_portfolio_csv(self, page, download_dir, timeout):
         """Click the download button on the portfolio page and return the downloaded CSV text."""
-        download_btn = self._find_first_visible(page, self.DOWNLOAD_BUTTON_SELECTORS, timeout=timeout)
+        download_btn = self._find_first_visible(
+            page, self.DOWNLOAD_BUTTON_SELECTORS, timeout=timeout, label="download_button"
+        )
         if download_btn is None:
             raise CommandError("No se encontró el botón de descarga de la cartera en es.investing.com.")
 
         download = None
         try:
+            self._log("Attempting direct CSV download click")
             with page.expect_download(timeout=timeout) as download_info:
                 download_btn.click()
             download = download_info.value
-        except Exception:
+        except Exception as exc:
+            self._log(f"Direct download did not trigger ({type(exc).__name__}: {exc}); checking CSV menu option")
             # Some portfolio views open a dropdown menu where CSV must be selected.
-            csv_option = self._find_first_visible(page, self.CSV_MENU_OPTION_SELECTORS, timeout=5000)
+            csv_option = self._find_first_visible(
+                page, self.CSV_MENU_OPTION_SELECTORS, timeout=5000, label="csv_menu_option"
+            )
             if csv_option is None:
                 raise CommandError(
                     "No se inició la descarga del CSV de la cartera. "
@@ -282,6 +375,7 @@ class Command(BaseCommand):
 
         target_path = Path(download_dir) / (download.suggested_filename or "portfolio.csv")
         download.save_as(str(target_path))
+        self._log(f"Downloaded CSV saved to {target_path} ({target_path.stat().st_size} bytes)")
 
         try:
             return target_path.read_text(encoding="utf-8-sig")
@@ -299,8 +393,22 @@ class Command(BaseCommand):
             ) from exc
         return sync_playwright
 
-    def fetch_portfolio_csv(self, email, password, portfolio_name=None, headed=False, timeout=30000, user_data_dir=None):
+    def fetch_portfolio_csv(
+        self,
+        email,
+        password,
+        portfolio_name=None,
+        headed=False,
+        timeout=30000,
+        user_data_dir=None,
+        log_file=None,
+    ):
         """Launch Chromium with Playwright, log in to es.investing.com, download portfolio CSV, and return its text."""
+        self._init_log_file(log_file)
+        self._log(
+            f"Starting fetch_portfolio_csv (email={email!r}, portfolio={portfolio_name!r}, "
+            f"headed={headed}, timeout={timeout}, user_data_dir={user_data_dir!r})"
+        )
         sync_playwright = self._get_sync_playwright()
 
         with TemporaryDirectory() as tmp_dir:
@@ -327,7 +435,13 @@ class Command(BaseCommand):
                     page.set_default_timeout(timeout)
 
                     self.stderr.write(f"Conectando a {self.BASE_URL}...")
+                    self._log(f"Navigating to {self.BASE_URL}")
                     page.goto(self.BASE_URL, wait_until="domcontentloaded", timeout=timeout)
+                    try:
+                        loaded_title = page.title()
+                    except Exception:
+                        loaded_title = ""
+                    self._log(f"Page loaded (url={getattr(page, 'url', '')}, title={loaded_title!r})")
                     self._dismiss_cookies(page)
 
                     self.stderr.write("Autenticando en Investing.com...")
@@ -344,10 +458,12 @@ class Command(BaseCommand):
 
                     self.stderr.write("Descargando cartera...")
                     return self._download_portfolio_csv(page, tmp_dir, timeout)
-                except CommandError:
+                except CommandError as exc:
+                    self._log(f"CommandError: {exc}")
                     raise
                 except Exception as exc:
                     message = str(exc)
+                    self._log(f"Unexpected error: {type(exc).__name__}: {message}")
                     if "Executable doesn't exist" in message or "playwright install" in message:
                         raise CommandError(
                             "El navegador Chromium de Playwright no está instalado. "
@@ -359,6 +475,7 @@ class Command(BaseCommand):
                         context.close()
                     if browser is not None:
                         browser.close()
+                    self._log("Browser closed")
 
     def handle(self, *args, **options):
         """Execute the command and write the downloaded portfolio CSV content to stdout."""
@@ -370,5 +487,6 @@ class Command(BaseCommand):
             headed=options.get("headed", False),
             timeout=options.get("timeout", 30000),
             user_data_dir=options.get("user_data_dir"),
+            log_file=options.get("log_file"),
         )
         self.stdout.write(csv_content)
