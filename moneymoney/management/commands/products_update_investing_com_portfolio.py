@@ -28,10 +28,14 @@ class Command(BaseCommand):
     )
 
     LOGIN_TRIGGER_SELECTORS = (
-        "[data-test='login-btn']",
-        "a[href*='login']:has-text('Iniciar sesión')",
+        "button[aria-label*='iniciar sesion' i], a[aria-label*='iniciar sesion' i], [aria-label*='iniciar sesion' i]",
+        "button[aria-label*='iniciar sesión' i], a[aria-label*='iniciar sesión' i], [aria-label*='iniciar sesión' i]",
+        "button:has-text('iniciar sesion')",
+        "a:has-text('iniciar sesion')",
+        "[role='button']:has-text('iniciar sesion')",
         "button:has-text('Iniciar sesión')",
         "a:has-text('Iniciar sesión')",
+        "[data-test='login-btn']",
         "a:has-text('Acceder')",
     )
 
@@ -56,8 +60,12 @@ class Command(BaseCommand):
 
     LOGIN_SUBMIT_SELECTORS = (
         "form button[type='submit']",
+        "button[type='submit']:has-text('iniciar sesion')",
         "button[type='submit']:has-text('Iniciar sesión')",
+        "button[aria-label*='iniciar sesion' i]",
+        "button[aria-label*='iniciar sesión' i]",
         "button[type='submit']",
+        "a.orange:has-text('iniciar sesion')",
         "a.orange:has-text('Iniciar sesión')",
     )
 
@@ -160,7 +168,7 @@ class Command(BaseCommand):
 
     def _authenticate(self, page, email, password, timeout):
         """Open the login dialog on es.investing.com and submit email/password credentials."""
-        login_btn = self._find_first_visible(page, self.LOGIN_TRIGGER_SELECTORS, timeout=5000)
+        login_btn = self._find_first_visible(page, self.LOGIN_TRIGGER_SELECTORS, timeout=2000)
         if login_btn is None:
             # Already logged in (e.g., via persistent user-data-dir)
             self.stderr.write("No se encontró el botón de inicio de sesión; continuando con la sesión actual.")

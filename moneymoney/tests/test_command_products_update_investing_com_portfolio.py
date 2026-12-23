@@ -181,3 +181,32 @@ def test_products_update_investing_com_portfolio_missing_browser_error(self):
             cmd.fetch_portfolio_csv(email="user@example.com", password="secret")
 
     self.assertIn("poetry run playwright install chromium", str(ctx.exception))
+
+
+def test_products_update_investing_com_portfolio_login_label_iniciar_sesion(self):
+    """
+    Test that login trigger selectors match a button labeled 'iniciar sesion' (without accent)
+    via aria-label or visible text.
+    """
+    self.assertTrue(any("iniciar sesion" in s for s in Command.LOGIN_TRIGGER_SELECTORS))
+    self.assertIn("button:has-text('iniciar sesion')", Command.LOGIN_TRIGGER_SELECTORS)
+
+    cmd = Command()
+    cmd.stderr = StringIO()
+
+    matched_loc = MagicMock()
+    matched_loc.first = matched_loc
+
+    def locator_side_effect(selector):
+        if selector == "button:has-text('iniciar sesion')":
+            return matched_loc
+        missing = MagicMock()
+        missing.first = missing
+        missing.wait_for.side_effect = TimeoutError("not found")
+        return missing
+
+    page = MagicMock()
+    page.locator.side_effect = locator_side_effect
+
+    found = cmd._find_first_visible(page, Command.LOGIN_TRIGGER_SELECTORS, timeout=100)
+    self.assertIs(found, matched_loc)
