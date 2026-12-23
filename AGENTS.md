@@ -21,7 +21,7 @@
 ## 4. Key Endpoints & Commands
 - **Accounts Balance (`/api/accounts/{id}/balance/`)**: Supports `year`, `month`, `datetime` filters. Defaults to current balance (`timezone.now()`). Validates mutually exclusive or malformed parameters with HTTP 400.
 - **Alerts (`/alerts/`)**: Detects `orders_expired`, `banks_inactive_with_balance`, `accounts_inactive_with_balance`, `investments_inactive_with_balance`, `investments_transfers_unfinished`, and `products_without_quotes_before_operations` (returning URL and earliest operation datetime needing a quote).
-- **Investing.com Portfolio Command (`products_update_investing_com_portfolio`)**: Uses Playwright (`poetry run playwright install chromium`) to log in to `https://es.investing.com/`, navigate to "Mi Cartera", download the portfolio CSV, and print it to stdout without modifying the database. Accepts `--email`, `--password`, `--portfolio`, `--headed`, `--timeout`, `--user-data-dir`, and `--log-file`.
+- **Investing.com Portfolio Command (`products_update_investing_com_portfolio`)**: Uses Playwright (`poetry run playwright install chromium`) to log in to `https://es.investing.com/`, navigate to "Mi Cartera", download the portfolio CSV, and print it to stdout without modifying the database. Accepts `--email`, `--password`, `--portfolio`, `--headed` (pauses for manual login in the browser window), `--timeout`, `--user-data-dir`, and `--log-file`.
 
 ## 5. Performance & Caching
 - **Indexes (Migration `0067`)**: Composite indexes on `(products, datetime)`, `(investments, datetime)`, `(accounts, datetime)`, `(orders, executed, expiration)`, etc.

@@ -320,3 +320,72 @@ def test_products_update_investing_com_portfolio_writes_log_file_without_passwor
         self.assertIn("Login submit button clicked", log_text)
         self.assertIn("value='***'", log_text)
         self.assertNotIn("SuperSecretPassword123!", log_text)
+
+
+def test_products_update_investing_com_portfolio_headed_manual_login(self):
+    """
+    Test that --headed mode skips credential prompts, pauses for manual login via input(),
+    verifies the login button is gone, and continues to download the portfolio CSV.
+    """
+    expected_csv = "Nombre,Símbolo,Último\nApple,AAPL,215.00\n"
+    out = StringIO()
+
+    with patch("builtins.input", return_value="") as mock_input:
+        with patch.object(Command, "fetch_portfolio_csv", return_value=expected_csv) as mock_fetch:
+            call_command("products_update_investing_com_portfolio", "--headed", stdout=out)
+
+    mock_input.assert_not_called()
+    mock_fetch.assert_called_once_with(
+        email=None,
+        password=None,
+        portfolio_name=None,
+        headed=True,
+        timeout=30000,
+        user_data_dir=None,
+        log_file=Command.DEFAULT_LOG_FILE,
+    )
+    self.assertIn("Apple,AAPL,215.00", out.getvalue())
+
+    cmd = Command()
+    cmd.stderr = StringIO()
+    page = MagicMock()
+    login_btn = MagicMock()
+    login_btn.first = login_btn
+    missing = MagicMock()
+    missing.first = missing
+    missing.wait_for.side_effect = TimeoutError("hidden")
+
+    calls = {"count": 0}
+
+    def locator_side_effect(selector):
+        if selector == "button:has-text('Iniciar sesión')":
+            calls["count"] += 1
+            return login_btn if calls["count"] == 1 else missing
+        return missing
+
+    page.locator.side_effect = locator_side_effect
+
+    with patch("builtins.input", return_value="") as mock_pause:
+        cmd._authenticate_manually(page, timeout=5000, allow_existing_session=False)
+
+    login_btn.click.assert_called_once()
+    mock_pause.assert_called_once()
+
+
+def test_products_update_investing_com_portfolio_headed_manual_login_aborts_if_logged_out(self):
+    """
+    Test that --headed manual login raises CommandError if the login button is still visible
+    after the user presses Enter.
+    """
+    cmd = Command()
+    cmd.stderr = StringIO()
+    page = MagicMock()
+    login_btn = MagicMock()
+    login_btn.first = login_btn
+    page.locator.return_value = login_btn
+
+    with patch("builtins.input", return_value=""):
+        with self.assertRaises(CommandError) as ctx:
+            cmd._authenticate_manually(page, timeout=5000, allow_existing_session=False)
+
+    self.assertIn("No se detectó una sesión autenticada", str(ctx.exception))

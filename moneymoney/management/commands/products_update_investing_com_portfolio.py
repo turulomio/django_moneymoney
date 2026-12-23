@@ -255,7 +255,14 @@ class Command(BaseCommand):
         return ", ".join(parts) if parts else "state=unknown"
 
     def _get_credentials(self, options):
-        """Return (email, password) from CLI options or interactive prompts."""
+        """Return (email, password) from CLI options or interactive prompts.
+
+        In --headed mode, credentials are optional because authentication is completed manually
+        in the visible browser window.
+        """
+        if options.get("headed"):
+            return options.get("email"), options.get("password")
+
         email = options.get("email")
         if not email:
             email = input("Email de Investing.com: ").strip()
@@ -290,6 +297,43 @@ class Command(BaseCommand):
         if cookie_btn is not None:
             self._log("Clicking cookie accept button")
             cookie_btn.click()
+
+    def _authenticate_manually(self, page, timeout, allow_existing_session=False):
+        """Pause in --headed mode so the user can complete login manually in the browser."""
+        login_btn = self._find_first_visible(page, self.LOGIN_TRIGGER_SELECTORS, timeout=2000, label="login_trigger")
+        if login_btn is None:
+            if allow_existing_session:
+                user_menu = self._find_first_visible(
+                    page, self.AUTHENTICATED_USER_SELECTORS, timeout=2000, label="authenticated_user"
+                )
+                if user_menu is not None:
+                    self._log("Existing authenticated session detected (headed mode)")
+                    self.stderr.write("Sesión autenticada existente detectada.")
+                    return
+        else:
+            self._log("Opening login modal for manual authentication")
+            login_btn.click()
+
+        self._log("Waiting for user to complete manual login in browser window")
+        self.stderr.write(
+            "Completa el inicio de sesión manualmente en la ventana del navegador "
+            "y pulsa Enter aquí para continuar..."
+        )
+        input()
+
+        still_logged_out = self._find_first_visible(
+            page,
+            ("button:has-text('Iniciar sesión')", "a:has-text('Iniciar sesión')"),
+            timeout=1000,
+            label="post_manual_login_check",
+        )
+        if still_logged_out is not None:
+            self._log("Manual login check failed: login button is still visible")
+            raise CommandError(
+                "No se detectó una sesión autenticada tras el inicio de sesión manual. "
+                "Se detiene la ejecución."
+            )
+        self._log("Manual login confirmed")
 
     def _authenticate(self, page, email, password, timeout, allow_existing_session=False):
         """Open the login dialog on es.investing.com, submit credentials, and verify authentication."""
@@ -530,13 +574,20 @@ class Command(BaseCommand):
                     self._dismiss_cookies(page)
 
                     self.stderr.write("Autenticando en Investing.com...")
-                    self._authenticate(
-                        page,
-                        email,
-                        password,
-                        timeout,
-                        allow_existing_session=bool(user_data_dir),
-                    )
+                    if headed:
+                        self._authenticate_manually(
+                            page,
+                            timeout,
+                            allow_existing_session=bool(user_data_dir),
+                        )
+                    else:
+                        self._authenticate(
+                            page,
+                            email,
+                            password,
+                            timeout,
+                            allow_existing_session=bool(user_data_dir),
+                        )
 
                     self.stderr.write("Accediendo a Mi Cartera...")
                     self._open_portfolio(page, portfolio_name, timeout)

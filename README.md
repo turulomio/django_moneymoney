@@ -67,7 +67,7 @@ This is the backend of the [MoneyMoney](https://github.com/turulomio/moneymoney)
   ```bash
   poetry run python manage.py products_update_investing_com_portfolio --email user@example.com --password secret
   ```
-  If `--email` or `--password` are omitted, the command prompts interactively. Supports `--headed`, `--portfolio <name>`, `--timeout <ms>`, `--user-data-dir <path>`, and `--log-file <path>` (default: `products_update_investing_com_portfolio.log`).
+  If `--email` or `--password` are omitted in headless mode, the command prompts interactively. With `--headed`, the browser opens visibly and pauses at login so you can sign in manually (credentials are optional and sessions can be persisted with `--user-data-dir <path>`). Also supports `--portfolio <name>`, `--timeout <ms>`, and `--log-file <path>` (default: `products_update_investing_com_portfolio.log`).
 
 ---
 
