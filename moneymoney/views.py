@@ -1623,13 +1623,28 @@ class ProductstypesViewSet(CatalogModelViewSet):
 @api_view(['POST', ])
 @permission_classes([permissions.IsAuthenticated, ])
 def ProductsUpdate(request):
+    """
+    Update product quotes from Investing.com either automatically using the authenticated
+    user's `Profile.investing_com_curl` (`auto=true`) or from an uploaded CSV file.
+    Returns sanitized HTTP 400 responses on configuration or download errors without
+    exposing internal exception details.
+    """
     from moneymoney.investing_com import InvestingCom
     auto=RequestBool(request, "auto", False) ## Uses automatic request with Profile investing_com_curl
     if auto is True:
+        curl_config = request.user.profile.investing_com_curl
+        if not curl_config or not curl_config.strip():
+            return Response(
+                {'status': 'Profile investing_com_curl is not configured.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
-            ic=InvestingCom.from_curl(request.user.profile.zone, request.user.profile.investing_com_curl)
-        except ValueError as exc:
-            return Response({'status': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            ic=InvestingCom.from_curl(request.user.profile.zone, curl_config)
+        except ValueError:
+            return Response(
+                {'status': 'Invalid Profile investing_com_curl or failed to download CSV from Investing.com.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
     else:
         # if not GET, then proceed
         if "csv_file1" not in request.FILES:

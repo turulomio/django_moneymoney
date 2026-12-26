@@ -91,7 +91,7 @@ The `Profile` model exposes a single `investing_com_curl` field (via `GET`/`PUT 
 - **Supported options**: positional `https://` URL (or `--url`), `-H` / `--header`, `-A` / `--user-agent`, `-e` / `--referer`, and `-b` / `--cookie`.
 - **Automatic header cleanup**: `--compressed` and `Accept-Encoding` headers are automatically omitted because Investing.com returns a non-standard `Content-Encoding: UTF-8` header that causes `curl --compressed` to fail with exit code 61.
 - **Safe execution**: Parameters are parsed with `shlex.split` and executed via `subprocess.run(..., shell=False)` using only allowlisted flags (`--globoff`, `--proto =https`, `--max-filesize 10485760`, `--max-time`, `-H`, `--`, without following redirects).
-- **Validation**: Only `https://` URLs on `investing.com` or `*.investing.com` are accepted; dangerous flags (`-o`, `-O`, `-K`, `--config`, `-d`, `-F`, etc.) are ignored; headers starting with `@` (file inclusion) or containing CR/LF/NUL characters are rejected.
+- **Validation**: Only `https://` URLs on `investing.com` or `*.investing.com` are accepted; dangerous flags (`-o`, `-O`, `-K`, `--config`, `-d`, `-F`, etc.) are ignored; headers starting with `@` (file inclusion) or containing CR/LF/NUL characters are rejected; `POST /products/update/` returns sanitized HTTP 400 error messages without exposing internal exception details.
 
 ### Management Commands
 - **Download Investing.com Portfolio CSV (`products_update_investing_com_portfolio`)**:

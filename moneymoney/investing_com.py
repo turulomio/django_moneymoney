@@ -2,7 +2,7 @@ from csv import reader
 from datetime import datetime, timedelta
 from io import StringIO
 import shlex
-from subprocess import run
+from subprocess import TimeoutExpired, run
 from urllib.parse import urlparse
 from django.utils.translation import gettext_lazy as _
 from moneymoney.models import Products, Quotes
@@ -199,7 +199,10 @@ class InvestingCom:
             cmd.extend(["-H", header])
         cmd.extend(["--", url])
 
-        result = run(cmd, capture_output=True, check=False, timeout=timeout + 5)
+        try:
+            result = run(cmd, capture_output=True, check=False, timeout=timeout + 5)
+        except TimeoutExpired:
+            raise ValueError("Timed out while downloading CSV from Investing.com") from None
         if result.returncode != 0:
             err = result.stderr.decode("utf-8", errors="replace").strip()
             raise ValueError(f"curl failed with exit code {result.returncode}: {err}")

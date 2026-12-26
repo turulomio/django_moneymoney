@@ -1,3 +1,4 @@
+from subprocess import TimeoutExpired
 from unittest.mock import MagicMock, patch
 from rest_framework import status
 from moneymoney import investing_com, models
@@ -135,15 +136,39 @@ def test_investing_com_parse_and_from_curl(self):
         with self.assertRaises(ValueError):
             investing_com.InvestingCom.from_curl("Europe/Madrid", curl_cmd)
 
+    # Test from_curl converts subprocess TimeoutExpired into a clean ValueError without leaking headers
+    with patch("moneymoney.investing_com.run", side_effect=TimeoutExpired(cmd=["curl", "-H", "Cookie: secret"], timeout=35)):
+        with self.assertRaises(ValueError) as ctx:
+            investing_com.InvestingCom.from_curl("Europe/Madrid", curl_cmd)
+        self.assertNotIn("secret", str(ctx.exception))
+
     # Test ProductsUpdate auto=true returns 400 when profile has no investing_com_curl
     self.user_authorized_1.profile.investing_com_curl = ""
     self.user_authorized_1.profile.save()
-    tests_helpers.client_post(
+    empty_res = tests_helpers.client_post(
         self,
         self.client_authorized_1,
         "/products/update/",
         {"auto": True},
         status.HTTP_400_BAD_REQUEST,
+    )
+    self.assertEqual(empty_res["status"], "Profile investing_com_curl is not configured.")
+
+    # Test ProductsUpdate auto=true does not expose raw exception details on failure
+    self.user_authorized_1.profile.investing_com_curl = curl_cmd
+    self.user_authorized_1.profile.save()
+    with patch.object(investing_com.InvestingCom, "from_curl", side_effect=ValueError("internal stderr secret")):
+        err_res = tests_helpers.client_post(
+            self,
+            self.client_authorized_1,
+            "/products/update/",
+            {"auto": True},
+            status.HTTP_400_BAD_REQUEST,
+        )
+    self.assertNotIn("internal stderr secret", err_res["status"])
+    self.assertEqual(
+        err_res["status"],
+        "Invalid Profile investing_com_curl or failed to download CSV from Investing.com.",
     )
 
     # Test ProductsUpdate auto=true end-to-end with a valid 39-column Investing.com CSV
