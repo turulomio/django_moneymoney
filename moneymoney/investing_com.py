@@ -1,10 +1,12 @@
-from datetime import datetime
-from django.utils.translation import gettext_lazy as _
-from moneymoney.models import Products,  Quotes
-from moneymoney import types
 from csv import reader
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import StringIO
+import shlex
+from subprocess import TimeoutExpired, run
+from urllib.parse import urlparse
+from django.utils.translation import gettext_lazy as _
+from moneymoney.models import Products, Quotes
+from moneymoney import types
 from pydicts import casts
 
 class OHCLDaily:
@@ -52,6 +54,7 @@ class InvestingCom:
         self.product=None
         self.log=[]
         self.lol=[]#List of list with the info obtained from memory, disk ...
+        self.csv_text=""
         
     @classmethod
     def from_filename_in_memory(cls, timezone_name, filename_in_memory):
@@ -81,6 +84,147 @@ class InvestingCom:
         csv_object=reader(StringIO(bytes_.decode("UTF-8")))
         for row in csv_object:
             r.lol.append(row)
+        return r
+
+    @classmethod
+    def parse_curl_command(cls, curl_command):
+        """
+        Safely parse curl parameters (or a full 'Copy as cURL' command from browser DevTools)
+        and return (url, headers) without executing a shell.
+
+        Security hardening:
+        - Never invokes a shell (uses shlex.split + allowlisted curl arguments).
+        - Restricts URLs to https:// on investing.com domains (prevents SSRF).
+        - Rejects headers starting with '@' (prevents curl local file inclusion via `-H @file`)
+          and headers containing CR/LF/NUL characters.
+        - Ignores dangerous curl flags such as -o, -O, -K, --config, -d, -F, etc.
+        """
+        if not curl_command or not isinstance(curl_command, str) or not curl_command.strip():
+            raise ValueError("investing_com_curl is empty")
+
+        normalized = curl_command.replace("\\\r\n", " ").replace("\\\n", " ").strip()
+        try:
+            tokens = shlex.split(normalized)
+        except ValueError as exc:
+            raise ValueError(f"Invalid curl syntax: {exc}") from exc
+
+        if tokens and tokens[0] == "curl":
+            tokens = tokens[1:]
+
+        url = None
+        headers = []
+        i = 0
+        while i < len(tokens):
+            token = tokens[i]
+            if token in ("-H", "--header") and i + 1 < len(tokens):
+                headers.append(tokens[i + 1])
+                i += 2
+            elif token in ("-A", "--user-agent") and i + 1 < len(tokens):
+                headers.append(f"User-Agent: {tokens[i + 1]}")
+                i += 2
+            elif token in ("-e", "--referer") and i + 1 < len(tokens):
+                headers.append(f"Referer: {tokens[i + 1]}")
+                i += 2
+            elif token in ("-b", "--cookie") and i + 1 < len(tokens):
+                cookie_val = tokens[i + 1]
+                if cookie_val.lower().startswith("cookie:"):
+                    headers.append(cookie_val)
+                else:
+                    headers.append(f"Cookie: {cookie_val}")
+                i += 2
+            elif token == "--url" and i + 1 < len(tokens):
+                url = tokens[i + 1]
+                i += 2
+            elif token in ("-X", "--request") and i + 1 < len(tokens):
+                i += 2
+            elif token.startswith("http://") or token.startswith("https://"):
+                if url is None:
+                    url = token
+                i += 1
+            else:
+                i += 1
+
+        if not url or any(c in url for c in ("\r", "\n", "\x00")):
+            raise ValueError("No valid https://*.investing.com URL found in investing_com_curl")
+
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme != "https"
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.port not in (None, 443)
+            or not (hostname == "investing.com" or hostname.endswith(".investing.com"))
+        ):
+            raise ValueError("Only https://*.investing.com URLs are allowed in investing_com_curl")
+
+        sanitized_headers = []
+        for header in headers:
+            if not isinstance(header, str):
+                continue
+            cleaned = header.strip()
+            if not cleaned or cleaned.startswith("@") or any(c in cleaned for c in ("\r", "\n", "\x00")):
+                raise ValueError("Unsafe header detected in investing_com_curl")
+            if ":" not in cleaned:
+                raise ValueError("Invalid header format in investing_com_curl")
+            sanitized_headers.append(cleaned)
+
+        return url, sanitized_headers
+
+    @classmethod
+    def from_curl(cls, timezone_name, curl_command, timeout=30):
+        """
+        Download the Investing.com portfolio CSV safely using curl (no shell=True)
+        with the URL and headers extracted from `curl_command`.
+
+        Note: `--compressed` and `Accept-Encoding` are intentionally omitted because
+        Investing.com sends a non-standard `Content-Encoding: UTF-8` header that
+        causes curl to fail with exit code 61 when `--compressed` is enabled.
+        """
+        url, headers = cls.parse_curl_command(curl_command)
+        cmd = [
+            "curl",
+            "-sS",
+            "--globoff",
+            "--proto",
+            "=https",
+            "--max-filesize",
+            "10485760",
+            "--max-time",
+            str(timeout),
+        ]
+        for header in headers:
+            if header.lower().startswith("accept-encoding:"):
+                continue
+            cmd.extend(["-H", header])
+        cmd.extend(["--", url])
+
+        try:
+            result = run(cmd, capture_output=True, check=False, timeout=timeout + 5)
+        except TimeoutExpired:
+            raise ValueError("Timed out while downloading CSV from Investing.com") from None
+        if result.returncode != 0:
+            err = result.stderr.decode("utf-8", errors="replace").strip()
+            raise ValueError(f"curl failed with exit code {result.returncode}: {err}")
+
+        try:
+            text = result.stdout.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = result.stdout.decode("latin-1")
+
+        stripped = text.lstrip()
+        if not stripped:
+            raise ValueError("Empty response received from Investing.com")
+        if stripped.startswith("<"):
+            raise ValueError("Expected CSV from Investing.com but received HTML (session/cookie may have expired)")
+
+        r = cls(timezone_name)
+        r.csv_text = text
+        for row in reader(StringIO(text)):
+            if row:
+                r.lol.append(row)
+        if r.lol:
+            r.lol.pop(0)  # Removes CSV header row
         return r
 
     @classmethod

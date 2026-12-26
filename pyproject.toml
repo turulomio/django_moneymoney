@@ -16,7 +16,7 @@ dependencies = [
     "pydicts (>=2.0.1)",
     "requests >=2.34.2",
     "request-casting >=1.0.0",
-    "psycopg (>=3.3.10)",
+    "psycopg (>=3.3.11)",
     "pandas (>=3.1.2)",
 ]
 
@@ -29,6 +29,7 @@ build-backend = "poetry.core.masonry.api"
 poethepoet = ">=0.49.0"
 poetry = ">=2.5.3"
 coverage = ">=7.18.0"
+poetry-plugin-up = ">=0.9.0"
 
 
 [tool.poe.tasks]

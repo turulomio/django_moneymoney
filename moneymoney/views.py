@@ -1,4 +1,3 @@
-from pathlib import Path
 from base64 import  b64decode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
@@ -22,7 +21,6 @@ from moneymoney.reusing.decorators import ptimeit
 from pydicts.percentage import Percentage,  percentage_between
 from request_casting.request_casting import RequestBool, RequestDate, RequestDecimal, RequestDtaware, RequestUrl, RequestString, RequestInteger, RequestListOfIntegers, RequestListOfUrls, all_args_are_not_none
 from statistics import median
-from subprocess import run
 from pandas import DataFrame, concat, to_numeric
 from pydicts import lod, lod_ymv, casts, myjsonencoder
 from rest_framework.decorators import api_view, permission_classes, action
@@ -33,7 +31,6 @@ from rest_framework.views import APIView
 from django.db.models import Exists, OuterRef, Q, F # Keep this line
 from django.core.exceptions import ValidationError as DjangoValidationError # Add this line
 from zoneinfo import available_timezones
-from tempfile import TemporaryDirectory
 
 ptimeit
 reset_queries
@@ -1626,34 +1623,28 @@ class ProductstypesViewSet(CatalogModelViewSet):
 @api_view(['POST', ])
 @permission_classes([permissions.IsAuthenticated, ])
 def ProductsUpdate(request):
+    """
+    Update product quotes from Investing.com either automatically using the authenticated
+    user's `Profile.investing_com_curl` (`auto=true`) or from an uploaded CSV file.
+    Returns sanitized HTTP 400 responses on configuration or download errors without
+    exposing internal exception details.
+    """
     from moneymoney.investing_com import InvestingCom
-    auto=RequestBool(request, "auto", False) ## Uses automatic request with settings globals investing.com   
+    auto=RequestBool(request, "auto", False) ## Uses automatic request with Profile investing_com_curl
     if auto is True:
-        with TemporaryDirectory() as tmp:
-            command=f"""wget --header="Host: es.investing.com" \
-                --header="User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:92.0) Gecko/20100101 Firefox/92.0" \
-                --header="Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8" \
-                --header="Accept-Language: es-ES,es;q=0.8,en-US;q=0.5,en;q=0.3" \
-                --header="Accept-Encoding: gzip, deflate, br" \
-                --header="Alt-Used: es.investing.com" \
-                --header="Connection: keep-alive" \
-                --referer="{request.user.profile.investing_com_referer}" \
-                --header="{request.user.profile.investing_com_cookie}" \
-                --header="Upgrade-Insecure-Requests: 1" \
-                --header="Sec-Fetch-Dest: document" \
-                --header="Sec-Fetch-Mode: navigate" \
-                --header="Sec-Fetch-Site: same-origin" \
-                --header="Sec-Fetch-User: ?1" \
-                --header="Pragma: no-cache" \
-                --header="Cache-Control: no-cache" \
-                --header="TE: trailers" \
-                "{request.user.profile.investing_com_url}" -O {tmp}/portfolio.csv"""
-
-            run(command, shell=True, capture_output=True)
-            
-            portfolio=Path(f"{tmp}/portfolio.csv")
-            print(f"DEBUG: CSV path: {portfolio}. Exists: {portfolio.exists()}")            
-            ic=InvestingCom.from_filename_in_disk(request.user.profile.zone, f"{tmp}/portfolio.csv")
+        curl_config = request.user.profile.investing_com_curl
+        if not curl_config or not curl_config.strip():
+            return Response(
+                {'status': 'Profile investing_com_curl is not configured.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            ic=InvestingCom.from_curl(request.user.profile.zone, curl_config)
+        except ValueError:
+            return Response(
+                {'status': 'Invalid Profile investing_com_curl or failed to download CSV from Investing.com.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
     else:
         # if not GET, then proceed
         if "csv_file1" not in request.FILES:
@@ -1673,10 +1664,17 @@ def ProductsUpdate(request):
     return JsonResponse( r, encoder=myjsonencoder.MyJSONEncoderDecimalsAsFloat,     safe=False)
     
 class Profile(APIView):
+    """
+    Retrieve and update the authenticated user's profile.
+
+    `investing_com_curl` accepts the cURL parameters (URL and `-H`/`-A`/`-e`/`-b`
+    headers, without the leading `curl`, or a full browser "Copy as cURL" snippet)
+    used by `ProductsUpdate(auto=true)` to download the Investing.com CSV portfolio.
+    """
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
-        p=models.Profile.objects.filter(user=request.user)[0]
+        p, _ = models.Profile.objects.get_or_create(user=request.user)
         favorites=[]
         for product in p.favorites.all():
             favorites.append(request.build_absolute_uri(reverse('products-detail', args=(product.id, ))))
@@ -1691,9 +1689,7 @@ class Profile(APIView):
             "invest_amount_3": p.invest_amount_3, 
             "invest_amount_4": p.invest_amount_4, 
             "invest_amount_5": p.invest_amount_5, 
-            "investing_com_url": p.investing_com_url, 
-            "investing_com_cookie": p.investing_com_cookie, 
-            "investing_com_referer": p.investing_com_referer, 
+            "investing_com_curl": p.investing_com_curl, 
             "zone": p.zone, 
             "annual_gains_target": p.annual_gains_target, 
         }
@@ -1701,7 +1697,7 @@ class Profile(APIView):
         
     @transaction.atomic
     def put(self, request):
-        p=models.Profile.objects.get(user=request.user)
+        p, _ = models.Profile.objects.get_or_create(user=request.user)
         
         if "newp" in request.data and request.data["newp"]!="":
             p.user.set_password(request.data["newp"])
@@ -1714,20 +1710,18 @@ class Profile(APIView):
             else:
                 p.favorites.add(toggle_favorite)
         
-        p.currency=request.data["currency"]
-        p.user.email=request.data["email"]
-        p.user.first_name=request.data["first_name"]
-        p.user.last_name=request.data["last_name"]
-        p.invest_amount_1=request.data["invest_amount_1"]
-        p.invest_amount_2=request.data["invest_amount_2"]
-        p.invest_amount_3=request.data["invest_amount_3"]
-        p.invest_amount_4=request.data["invest_amount_4"]
-        p.invest_amount_5=request.data["invest_amount_5"]
-        p.investing_com_url=request.data["investing_com_url"]
-        p.investing_com_cookie=request.data["investing_com_cookie"]
-        p.investing_com_referer=request.data["investing_com_referer"]
-        p.zone=request.data["zone"]
-        p.annual_gains_target=request.data["annual_gains_target"]
+        p.currency=request.data.get("currency", p.currency)
+        p.user.email=request.data.get("email", p.user.email)
+        p.user.first_name=request.data.get("first_name", p.user.first_name)
+        p.user.last_name=request.data.get("last_name", p.user.last_name)
+        p.invest_amount_1=request.data.get("invest_amount_1", p.invest_amount_1)
+        p.invest_amount_2=request.data.get("invest_amount_2", p.invest_amount_2)
+        p.invest_amount_3=request.data.get("invest_amount_3", p.invest_amount_3)
+        p.invest_amount_4=request.data.get("invest_amount_4", p.invest_amount_4)
+        p.invest_amount_5=request.data.get("invest_amount_5", p.invest_amount_5)
+        p.investing_com_curl=request.data.get("investing_com_curl", p.investing_com_curl)
+        p.zone=request.data.get("zone", p.zone)
+        p.annual_gains_target=request.data.get("annual_gains_target", p.annual_gains_target)
 
         p.user.save()
         p.save()

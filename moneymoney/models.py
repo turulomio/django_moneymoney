@@ -2132,13 +2132,20 @@ class Accountstransfers(models.Model):
         }
 
 class Profile(models.Model):
+    """
+    Per-user preferences and configuration.
+
+    `investing_com_curl` stores the cURL parameters (without the leading `curl`
+    binary, though a leading `curl` is also tolerated) for the Investing.com
+    portfolio CSV export request (e.g. copied from browser DevTools "Copy as cURL"):
+    URL (`https://*.investing.com/...`) plus headers (`-H`, `-A`, `-e`, `-b`).
+    Parsed and executed safely by `InvestingCom.from_curl()` without `shell=True`.
+    """
     user = models.OneToOneField(User, on_delete=models.CASCADE, primary_key=True)
     favorites= models.ManyToManyField(Products)
     currency = models.CharField(max_length=4,  blank=False,  null=False, choices=settings.CURRENCIES_CHOICES, default="EUR")
     zone=models.CharField(max_length=50, blank=False, null=False, default="Europe/Madrid")
-    investing_com_url=models.TextField(blank=True, null=True)
-    investing_com_cookie=models.TextField(blank=True, null=True)
-    investing_com_referer=models.TextField(blank=True, null=True)
+    investing_com_curl=models.TextField(blank=True, null=True)
     invest_amount_1=models.DecimalField(max_digits=30, decimal_places=6, blank=False, null=False, default=2500)
     invest_amount_2=models.DecimalField(max_digits=30, decimal_places=6, blank=False, null=False, default=3500)
     invest_amount_3=models.DecimalField(max_digits=30, decimal_places=6, blank=False, null=False, default=7800)

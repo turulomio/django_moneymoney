@@ -61,6 +61,46 @@ This is the backend of the [MoneyMoney](https://github.com/turulomio/moneymoney)
    poetry run python manage.py runserver
    ```
 
+### Configuring `Profile.investing_com_curl` (Investing.com Auto-Update)
+The `Profile` model exposes a single `investing_com_curl` field (via `GET`/`PUT /profile/`) used by `POST /products/update/` (with `auto=true`) and the `products_autoupdate_not_found` command to download your Investing.com portfolio CSV automatically.
+
+#### How to obtain and verify the value
+1. Log in to [Investing.com](https://es.investing.com/) in **Firefox** and open **Mi Cartera**.
+2. Open **Developer Tools** (`F12`) → **Network** tab, then click the **CSV Export** button.
+3. Locate the `GET` request to `https://es.investing.com/portfolio/service/Export?portfolio_id=...&exptype=csv`.
+4. Extract the `curl` parameters using either method:
+   - **Direct**: Right-click the `GET` request → **Copy → Copy as cURL (POSIX)**.
+   - **From HAR / request dump with an AI assistant**: Copy the `GET` request (e.g., **Copy → Copy All as HAR** or the request headers/URL) from Firefox Developer Tools and ask an AI assistant to build the equivalent `curl` command, iterating and testing it in your terminal (without `--compressed`, see below) until running `curl ...` outputs the portfolio CSV directly.
+5. Verify the command returns valid CSV rows (not an HTML page or `curl (61)` error), then paste all parameters **without the leading `curl` command** into `investing_com_curl` in `/profile/` (a leading `curl` and multiline `\` continuations are also accepted if pasted as-is).
+6. Optionally verify the saved profile configuration end-to-end with:
+   ```bash
+   poetry run python manage.py products_update_investing_com_portfolio
+   ```
+
+#### Example value for `investing_com_curl`
+```text
+'https://es.investing.com/portfolio/service/Export?portfolio_id=6701551&exptype=csv' \
+  -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0' \
+  -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' \
+  -H 'Accept-Language: es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7' \
+  -H 'Referer: https://es.investing.com/portfolio/?portfolioID=...' \
+  -H 'Cookie: PHPSESSID=...; cf_clearance=...; accessToken=...'
+```
+
+#### Parsing & Security Notes
+- **Supported options**: positional `https://` URL (or `--url`), `-H` / `--header`, `-A` / `--user-agent`, `-e` / `--referer`, and `-b` / `--cookie`.
+- **Automatic header cleanup**: `--compressed` and `Accept-Encoding` headers are automatically omitted because Investing.com returns a non-standard `Content-Encoding: UTF-8` header that causes `curl --compressed` to fail with exit code 61.
+- **Safe execution**: Parameters are parsed with `shlex.split` and executed via `subprocess.run(..., shell=False)` using only allowlisted flags (`--globoff`, `--proto =https`, `--max-filesize 10485760`, `--max-time`, `-H`, `--`, without following redirects).
+- **Validation**: Only `https://` URLs on `investing.com` or `*.investing.com` are accepted; dangerous flags (`-o`, `-O`, `-K`, `--config`, `-d`, `-F`, etc.) are ignored; headers starting with `@` (file inclusion) or containing CR/LF/NUL characters are rejected; `POST /products/update/` returns sanitized HTTP 400 error messages without exposing internal exception details.
+
+### Management Commands
+- **Download Investing.com Portfolio CSV (`products_update_investing_com_portfolio`)**:
+  Downloads the portfolio CSV using `InvestingCom.from_curl()` (reading `Profile.investing_com_curl` or `--curl`) and prints it to stdout without modifying the database.
+  ```bash
+  poetry run python manage.py products_update_investing_com_portfolio
+  ```
+  Optional flags: `--username <user>` (select a specific user's profile), `--curl "<params>"` (override `Profile.investing_com_curl`), and `--timeout <seconds>` (default: `30`).
+
 ---
 
 ## 🧪 Testing
